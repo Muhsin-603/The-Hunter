@@ -1,6 +1,6 @@
 use the_hunter::engine::{
-    launch_velocity, project_iso, score_target_hit, wind_at, GameState, GridConfig, LevelConfig,
-    TargetConfig, TargetRing, Vec3, WindConfig, WindPattern,
+    launch_velocity, project_iso, score_target_hit, wind_at, ArcherPose, GameState, GridConfig,
+    LevelConfig, TargetConfig, TargetRing, Vec3, WindConfig, WindPattern,
 };
 
 #[test]
@@ -175,4 +175,22 @@ fn limited_arrows_decrements_and_ends_round() {
         game.tick(0.05);
     }
     assert!(game.round_over);
+}
+
+#[test]
+fn archer_pose_transitions_idle_charging_and_release() {
+    let mut game = GameState::new(LevelConfig::level_1());
+    assert_eq!(game.archer_pose(), ArcherPose::Idle);
+
+    game.start_charge();
+    assert_eq!(game.archer_pose(), ArcherPose::Charging(0));
+    game.tick(0.5);
+    assert_eq!(game.archer_pose(), ArcherPose::Charging(1));
+    game.tick(0.5);
+    assert_eq!(game.archer_pose(), ArcherPose::Charging(2));
+
+    game.release_fire();
+    assert_eq!(game.archer_pose(), ArcherPose::Release);
+    game.tick(0.35);
+    assert_eq!(game.archer_pose(), ArcherPose::Idle);
 }

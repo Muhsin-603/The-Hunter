@@ -35,7 +35,7 @@ fn main() -> io::Result<()> {
     let _guard = TerminalGuard::enter()?;
     let config = LevelConfig::level_1();
     let mut state = GameState::new(config);
-    let mut frame_buf = String::with_capacity(config.grid.width * config.grid.height + 64);
+    let mut frame_buf = String::with_capacity(config.grid.width * config.grid.height * 24);
     let mut stdout = io::stdout();
 
     let tick_dur = Duration::from_millis(33);

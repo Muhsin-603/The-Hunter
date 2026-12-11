@@ -7,7 +7,7 @@
   - `src/assets.rs` — Pure-code ASCII glyphs/sprites and HUD strings.
   - `src/main.rs` — Thin Windows terminal loop (`crossterm` mouse + raw key fallback) and single-buffer frame flush.
   - `tests/engine_tests.rs` — Unit tests (TDD) covering ballistics, shifting wind, 3/4 isometric projection, and concentric ring scoring.
-- **Modularity:** Keep grid size (`80x24`), arrow limit (`5`), wind intensity/pattern, and target ring radii/scores in configurable structs/constants so levels and tuning stay data-driven.
+- **Modularity:** Keep grid size (`120x36` default, rendered as `120x72` TrueColor half-block pixels), arrow limit (`5`), wind intensity/pattern, and target ring radii/scores in configurable structs/constants so levels and tuning stay data-driven.
 - **Dependencies:** Minimal crates (`crossterm` only). Do not add crates unless `std` + `crossterm` cannot do the job.
 
 ## Commands

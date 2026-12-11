@@ -2,7 +2,7 @@
 
 
 
-Use an **angled 3/4 isometric 2.5D depth-layered ASCII grid** (fixed terminal grid size for the initial build, to be revisited after the first build) in Rust targeting **Windows first** (via `std::io::stdout` and standard Windows console/ANSI output). Keep all game logic pure and decoupled from terminal I/O so TDD stays fast and zero external asset files are shipped.
+Use an **angled 3/4 isometric 2.5D depth-layered TrueColor half-block (`▀`) grid** (`120x36` terminal cells = `120x72` pixels default, configurable via `GridConfig`) in Rust targeting **Windows first** (via `std::io::stdout` and standard Windows Terminal TrueColor/UTF-8 ANSI output). Keep all game logic pure and decoupled from terminal I/O so TDD stays fast and zero external asset files are shipped.
 
 
 
@@ -24,7 +24,7 @@ Place project rules in `GEMINI.md` or `AGENTS.md` (and workspace customizations 
 
 \* `src/engine.rs` — Pure simulation: bow charge/power, angled 3/4 isometric 2.5D projection + height/depth (`z`) layering, configurable per-level shifting wind (intensity & shift pattern), gravity drop, arrow step, and round-target concentric ring scoring.
 
-\* `src/assets.rs` — Pure-code ASCII glyphs/sprites for the aim circle, stand, round target, bow frame, and wind indicator.
+\* `src/assets.rs` — Pure-code `PixelCanvas` (`2:1` half-block TrueColor encoder), painted sky/mountain/forest BG, isometric grass/dirt ground with shadows, 4-frame kneeling armored archer sprite, 3/4 angled target on tripod, and HUD.
 
 \* `tests/engine\_tests.rs` — Unit tests written first (TDD) for ballistics, wind drift, power scaling, and hit detection.
 
