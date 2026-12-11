@@ -183,16 +183,26 @@ impl GameState {
         self.pitch = (self.pitch + dpitch).clamp(-0.2, 0.75);
     }
 
-    /// Maps mouse cursor `(col, row)` to bow `(yaw, pitch)` relative to the archer/range centerline.
+    /// Maps mouse cursor `(col, row)` directly onto the target plane `(x = target.pos.x, y, z)`.
     pub fn aim_from_cursor(&mut self, col: u16, row: u16) {
-        let (ac, ar) = project_iso(self.config.archer_pos, &self.config.grid);
-        let (tc, tr) = project_iso(self.config.target.pos, &self.config.grid);
-        let dx = (col as f32 - ac as f32).max(4.0);
-        let t = (dx / (tc - ac).max(1) as f32).clamp(0.1, 1.5);
-        let expected_row = ar as f32 + (tr - ar) as f32 * t;
+        let sx = self.config.grid.width as f32 / 120.0;
+        let sy = self.config.grid.height as f32 / 30.0;
+        let scale = sx.min(sy).max(0.01);
+        let origin_col = self.config.grid.width as f32 * 0.16;
+        let origin_row = self.config.grid.height as f32 * 0.56;
 
-        self.yaw = ((expected_row - row as f32) * 0.035).clamp(-0.65, 0.65);
-        self.pitch = (0.20 + (ar as f32 - row as f32) * 0.032).clamp(-0.2, 0.75);
+        let tx = self.config.target.pos.x;
+        let y = tx - (col as f32 - origin_col) / (5.0 * scale);
+        let z = (origin_row + (tx + y) * 0.45 * scale - row as f32) / (2.5 * scale);
+
+        let dx = (tx - self.config.archer_pos.x).max(0.1);
+        let dy = y - self.config.archer_pos.y;
+        let dz = z - self.config.archer_pos.z;
+        let dist_xy = (dx * dx + dy * dy).sqrt();
+
+        self.yaw = dy.atan2(dx).clamp(-0.65, 0.65);
+        // Add slight gravity lead (+0.11 rad) so ~75% power arcs naturally onto the cursor
+        self.pitch = (dz.atan2(dist_xy) + 0.11).clamp(-0.2, 0.75);
     }
 
     pub fn start_charge(&mut self) {
@@ -256,24 +266,44 @@ impl GameState {
         }
     }
 
-    /// Generates predicted ballistic arc points from the bow using current aim and power (or 0.65 nominal).
-    pub fn preview_trajectory(&self, steps: usize) -> Vec<Vec3> {
-        let preview_power = if self.charging { self.power } else { 0.65 };
+    /// Generates predicted ballistic arc, optional target-ring hit `(points, pos)`, and ground landing `pos`.
+    pub fn preview_trajectory_with_hit(
+        &self,
+        steps: usize,
+    ) -> (Vec<Vec3>, Option<(u32, Vec3)>, Option<Vec3>) {
+        let preview_power = if self.charging { self.power } else { 0.75 };
         let mut arrow = Arrow {
             pos: self.config.archer_pos,
             vel: launch_velocity(self.yaw, self.pitch, preview_power, self.config.max_speed),
         };
         let wind = wind_at(&self.config.wind, self.time);
-        let dt = 0.045;
+        let dt = 0.035;
         let mut pts = Vec::with_capacity(steps);
         for _ in 0..steps {
+            let prev = arrow.pos;
             step_arrow(&mut arrow, wind, self.config.gravity, dt);
-            if arrow.pos.z < 0.0 || arrow.pos.x > self.config.target.pos.x + 1.0 {
+            if let Some((points, hit_pos)) =
+                score_target_hit_pos(prev, arrow.pos, &self.config.target)
+            {
+                pts.push(hit_pos);
+                return (pts, Some((points, hit_pos)), None);
+            }
+            if arrow.pos.z <= 0.0 {
+                let ground_pos = Vec3::new(arrow.pos.x, arrow.pos.y, 0.0);
+                pts.push(ground_pos);
+                return (pts, None, Some(ground_pos));
+            }
+            if arrow.pos.x > self.config.target.pos.x + 2.0 {
                 break;
             }
             pts.push(arrow.pos);
         }
-        pts
+        (pts, None, None)
+    }
+
+    /// Generates predicted ballistic arc points from the bow using current aim and power (or 0.75 nominal).
+    pub fn preview_trajectory(&self, steps: usize) -> Vec<Vec3> {
+        self.preview_trajectory_with_hit(steps).0
     }
 
     pub fn reset(&mut self) {

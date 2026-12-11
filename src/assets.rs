@@ -1,17 +1,17 @@
 use std::fmt::Write;
 
-use crate::engine::{project_iso_f, wind_at, ArcherPose, GameState, GridConfig, Vec3};
+use crate::engine::{project_iso, project_iso_f, wind_at, ArcherPose, GameState, GridConfig, Vec3};
 
-struct BrailleCanvas {
+struct MixedCanvas {
     width: usize,
     height: usize,
     dot_w: usize,
     dot_h: usize,
     dots: Vec<u8>, // 0 = off, 1..=255 = grayscale luminance
-    overlay: Vec<Option<(char, u8)>>,
+    ascii: Vec<Option<(char, u8)>>,
 }
 
-impl BrailleCanvas {
+impl MixedCanvas {
     fn new(width: usize, height: usize) -> Self {
         let dot_w = width * 2;
         let dot_h = height * 4;
@@ -21,7 +21,7 @@ impl BrailleCanvas {
             dot_w,
             dot_h,
             dots: vec![0; dot_w * dot_h],
-            overlay: vec![None; width * height],
+            ascii: vec![None; width * height],
         }
     }
 
@@ -38,7 +38,7 @@ impl BrailleCanvas {
         self.set_dot(x, y, 0);
     }
 
-    fn draw_line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, lum: u8) {
+    fn draw_line_dot(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, lum: u8) {
         let dx = (x1 - x0).abs();
         let dy = -(y1 - y0).abs();
         let sx = if x0 < x1 { 1 } else { -1 };
@@ -74,16 +74,18 @@ impl BrailleCanvas {
         }
     }
 
-    fn write_overlay(&mut self, col: i32, row: i32, text: &str, lum: u8) {
-        if row < 0 || row as usize >= self.height {
-            return;
-        }
-        let r = row as usize;
-        for (i, ch) in text.chars().enumerate() {
-            let c = col + i as i32;
-            if c >= 0 && (c as usize) < self.width {
-                self.overlay[r * self.width + c as usize] = Some((ch, lum));
+    fn set_char(&mut self, col: i32, row: i32, ch: char, lum: u8) {
+        if col >= 0 && row >= 0 {
+            let (c, r) = (col as usize, row as usize);
+            if c < self.width && r < self.height {
+                self.ascii[r * self.width + c] = Some((ch, lum));
             }
+        }
+    }
+
+    fn write_str(&mut self, col: i32, row: i32, text: &str, lum: u8) {
+        for (i, ch) in text.chars().enumerate() {
+            self.set_char(col + i as i32, row, ch, lum);
         }
     }
 }
@@ -93,97 +95,104 @@ fn project_dot(pos: Vec3, grid: &GridConfig) -> (i32, i32) {
     ((cf * 2.0).round() as i32, (rf * 4.0).round() as i32)
 }
 
-fn draw_background_and_ground(canvas: &mut BrailleCanvas, state: &GameState) {
+fn hash2(x: i32, y: i32) -> u32 {
+    let mut h = (x as u32).wrapping_mul(374761393) ^ (y as u32).wrapping_mul(668265263);
+    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
+    h ^ (h >> 16)
+}
+
+fn draw_background_and_ground(canvas: &mut MixedCanvas, state: &GameState) {
     let w = canvas.dot_w as i32;
     let h = canvas.dot_h as i32;
-    let horizon = (h as f32 * 0.45) as i32;
+    let horizon = (h as f32 * 0.37) as i32; // ~44 dots (row 11), keeps archer cleanly on grass
 
-    // Sun & soft halo
-    let (sun_x, sun_y) = (w * 78 / 100, 14);
-    for dy in -9..=9_i32 {
-        for dx in -9..=9_i32 {
+    // Sun halo (Braille) + crisp ASCII core/rays
+    let (sun_x, sun_y) = (w * 80 / 100, 12);
+    for dy in -8..=8_i32 {
+        for dx in -8..=8_i32 {
             let d2 = dx * dx + dy * dy;
-            if d2 <= 25 {
-                canvas.set_dot(sun_x + dx, sun_y + dy, 245);
-            } else if d2 <= 64 && (dx + dy) & 1 == 0 {
-                canvas.set_dot(sun_x + dx, sun_y + dy, 165);
+            if d2 <= 56 && d2 >= 18 && (dx + dy) & 1 == 0 {
+                canvas.set_dot(sun_x + dx, sun_y + dy, 150);
+            }
+        }
+    }
+    let (sc, sr) = (sun_x / 2, sun_y / 4);
+    canvas.write_str(sc - 2, sr - 1, "\\ | /", 185);
+    canvas.write_str(sc - 3, sr, "--(@)--", 245);
+    canvas.write_str(sc - 2, sr + 1, "/ | \\", 185);
+
+    // Wispy ASCII + Braille clouds
+    canvas.write_str(12, 2, "._.-~-._.", 140);
+    canvas.write_str(10, 3, "(  ~ ~ ~  )", 115);
+    canvas.write_str(44, 2, "_.-~~-._", 135);
+    canvas.write_str(42, 3, "(   ~~   )", 110);
+
+    // Layered mountain ridges (Braille slopes + ASCII crest)
+    for x in 0..w {
+        let fx = x as f32;
+        let peak = horizon - 15 - ((fx * 0.036).sin() * 7.5 + (fx * 0.017).cos() * 5.0) as i32;
+        let p = peak.clamp(6, horizon - 2);
+        canvas.set_dot(x, p, 160);
+        let slope = ((fx + 1.0) * 0.036).sin() - (fx * 0.036).sin();
+        for y in (p + 1)..horizon {
+            let lit = slope < 0.0;
+            if (lit && (x + y) % 3 == 0) || (!lit && (x + y) % 2 == 0) {
+                canvas.set_dot(x, y, if lit { 105 } else { 70 });
             }
         }
     }
 
-    // Wispy sky clouds (dithered)
-    for (cx, cy, rx, ry) in [(34, 12, 16, 4), (104, 9, 20, 4)] {
-        for dy in -ry..=ry {
-            for dx in -rx..=rx {
-                let d2 = (dx as f32 / rx as f32).powi(2) + (dy as f32 / ry as f32).powi(2);
-                if d2 <= 1.0 && ((dx * 3 + dy) % 3 == 0 || d2 < 0.4) {
-                    canvas.set_dot(cx + dx, cy + dy, 130);
+    // Forest treeline (Braille foliage + ASCII pine tips & trunks)
+    let horizon_row = horizon / 4;
+    for c in 0..canvas.width as i32 {
+        let h_tree = (hash2(c, 7) % 3) as i32;
+        let top = (horizon_row - 1 - h_tree).max(2);
+        canvas.set_char(c, top, if c % 2 == 0 { '^' } else { '*' }, 125);
+        for r in (top + 1)..horizon_row {
+            canvas.set_char(c, r, if (c + r) % 2 == 0 { '#' } else { 'A' }, 88);
+        }
+        canvas.set_char(c, horizon_row, if c % 3 == 0 { '|' } else { '_' }, 72);
+    }
+
+    // Organic hashed meadow grass & subtle pebbles (zero diagonal stripe artifact)
+    for r in (horizon_row + 1)..(canvas.height as i32 - 1) {
+        let depth_lum = 56 + ((r - horizon_row) * 2).min(34) as u8;
+        for c in 0..canvas.width as i32 {
+            let v = hash2(c, r) % 41;
+            match v {
+                0 => canvas.set_char(c, r, ',', depth_lum),
+                1 => canvas.set_char(c, r, '\'', depth_lum + 8),
+                2 => canvas.set_char(c, r, '`', depth_lum),
+                3 => canvas.set_char(c, r, '.', depth_lum.saturating_sub(6)),
+                _ => {
+                    // Subtle Braille ground micro-texture
+                    let bx = c * 2 + (v as i32 & 1);
+                    let by = r * 4 + ((v as i32 >> 1) & 3);
+                    if v < 12 {
+                        canvas.set_dot(bx, by, depth_lum);
+                    }
                 }
             }
         }
     }
 
-    // Distant layered mountain ridges with lit/shaded slopes
-    for x in 0..w {
-        let fx = x as f32;
-        let peak = horizon - 18 - ((fx * 0.036).sin() * 8.5 + (fx * 0.017).cos() * 6.0) as i32;
-        let p = peak.clamp(6, horizon - 2);
-        canvas.set_dot(x, p, 160);
-        canvas.set_dot(x, p + 1, 135);
-        let slope = ((fx + 1.0) * 0.036).sin() - (fx * 0.036).sin();
-        for y in (p + 2)..horizon {
-            let lit = slope < 0.0;
-            if (lit && (x + y) % 3 == 0) || (!lit && (x + y) % 2 == 0) {
-                canvas.set_dot(x, y, if lit { 105 } else { 72 });
-            }
-        }
-    }
-
-    // Dense pine/forest treeline silhouette
-    for x in 0..w {
-        let fx = x as f32;
-        let tree_h = 6 + ((fx * 0.28).sin().abs() * 5.0 + (fx * 0.11).cos().abs() * 4.0) as i32;
-        let top = (horizon - tree_h).max(0);
-        for y in top..=horizon {
-            let edge = y == top || y == top + 1;
-            if edge || (x + y * 2) % 3 != 0 {
-                canvas.set_dot(x, y, if edge { 125 } else { 82 });
-            }
-        }
-    }
-
-    // Horizon line
-    canvas.draw_line(0, horizon, w - 1, horizon, 105);
-
-    // Steady isometric meadow texture (zero time-varying flicker)
-    for y in (horizon + 2)..(h - 4) {
-        let depth = (y - horizon) as f32 / (h - horizon).max(1) as f32;
-        let lum = (54.0 + depth * 36.0) as u8;
-        for x in 0..w {
-            if (x * 19 + y * 37) % 23 == 0 {
-                canvas.set_dot(x, y, lum);
-                canvas.set_dot(x, y - 1, lum.saturating_add(14));
-            }
-        }
-    }
-
-    // Clean isometric firing-lane borders & distance markers
+    // Clean isometric range lane & distance posts (5m, 10m, 15m)
     let grid = &state.config.grid;
     let (l0x, l0y) = project_dot(Vec3::new(-0.5, -1.1, 0.0), grid);
     let (l1x, l1y) = project_dot(Vec3::new(17.0, -1.1, 0.0), grid);
     let (r0x, r0y) = project_dot(Vec3::new(-0.5, 1.1, 0.0), grid);
     let (r1x, r1y) = project_dot(Vec3::new(17.0, 1.1, 0.0), grid);
-    canvas.draw_line(l0x, l0y, l1x, l1y, 92);
-    canvas.draw_line(r0x, r0y, r1x, r1y, 92);
+    canvas.draw_line_dot(l0x, l0y, l1x, l1y, 96);
+    canvas.draw_line_dot(r0x, r0y, r1x, r1y, 96);
 
-    for d in [4.0_f32, 8.0, 12.0, 16.0] {
-        let (mx, my) = project_dot(Vec3::new(d, 0.0, 0.0), grid);
-        canvas.draw_line(mx - 2, my, mx + 2, my, 115);
-        canvas.draw_line(mx, my - 2, mx, my + 2, 115);
+    for (dist, label) in [(5.0_f32, "5m"), (10.0, "10m"), (15.0, "15m")] {
+        let (mc, mr) = project_iso(Vec3::new(dist, 1.25, 0.0), grid);
+        canvas.set_char(mc, mr, '|', 135);
+        canvas.write_str(mc + 1, mr, label, 115);
     }
 }
 
-fn draw_target(canvas: &mut BrailleCanvas, state: &GameState) {
+fn draw_target(canvas: &mut MixedCanvas, state: &GameState) {
     let grid = &state.config.grid;
     let tpos = state.config.target.pos;
     let (tc, tr) = project_dot(tpos, grid);
@@ -192,11 +201,13 @@ fn draw_target(canvas: &mut BrailleCanvas, state: &GameState) {
     // Ground shadow
     canvas.draw_shadow_ellipse(bc + 2, br + 2, 12, 3);
 
-    // 3-legged tripod stand (ref/target.jpg)
-    canvas.draw_line(tc - 3, tr + 8, bc - 8, br + 1, 155);
-    canvas.draw_line(tc - 2, tr + 8, bc - 7, br + 1, 130);
-    canvas.draw_line(tc, tr + 8, bc + 1, br + 3, 175);
-    canvas.draw_line(tc + 4, tr + 8, bc + 10, br + 1, 155);
+    // 3-legged tripod stand (Braille + crisp ASCII feet)
+    canvas.draw_line_dot(tc - 3, tr + 8, bc - 8, br + 1, 155);
+    canvas.draw_line_dot(tc, tr + 8, bc + 1, br + 3, 175);
+    canvas.draw_line_dot(tc + 4, tr + 8, bc + 10, br + 1, 155);
+    canvas.set_char((bc - 8) / 2, (br + 1) / 4, '/', 165);
+    canvas.set_char((bc + 1) / 2, (br + 3) / 4, '|', 175);
+    canvas.set_char((bc + 10) / 2, (br + 1) / 4, '\\', 165);
 
     // 3D cylindrical side thickness
     let rx = 10.0_f32;
@@ -205,19 +216,18 @@ fn draw_target(canvas: &mut BrailleCanvas, state: &GameState) {
         for dx in -10..=14_i32 {
             let norm = ((dx as f32 - 3.5) / rx).powi(2) + (dy as f32 / ry).powi(2);
             if norm <= 1.0 {
-                let shade = if dy > 4 { 115 } else { 150 };
-                canvas.set_dot(tc + dx, tr + dy, shade);
+                canvas.set_dot(tc + dx, tr + dy, if dy > 4 { 115 } else { 150 });
             }
         }
     }
 
-    // Concentric 3/4 angled target rings (grayscale shades of white)
+    // Concentric 3/4 angled target rings in Braille + crisp ASCII bullseye center
     for dy in -14..=14_i32 {
         for dx in -10..=10_i32 {
             let norm = ((dx as f32 / rx).powi(2) + (dy as f32 / ry).powi(2)).sqrt();
             if norm <= 1.0 {
                 if norm <= 0.22 {
-                    canvas.set_dot(tc + dx, tr + dy, 255); // Bullseye bright white
+                    canvas.set_dot(tc + dx, tr + dy, 255);
                 } else if norm <= 0.42 {
                     canvas.set_dot(tc + dx, tr + dy, 200);
                 } else if norm <= 0.63 {
@@ -233,22 +243,22 @@ fn draw_target(canvas: &mut BrailleCanvas, state: &GameState) {
                         canvas.clear_dot(tc + dx, tr + dy);
                     }
                 } else {
-                    canvas.set_dot(tc + dx, tr + dy, 240); // Outer white rim
+                    canvas.set_dot(tc + dx, tr + dy, 240);
                 }
             }
         }
     }
+    let (tcc, tcr) = project_iso(tpos, grid);
+    canvas.set_char(tcc, tcr, '@', 255);
 
-    // Stuck arrows embedded in target face
+    // Stuck arrows
     for hit in &state.stuck_arrows {
-        let (hx, hy) = project_dot(*hit, grid);
-        canvas.draw_line(hx, hy, hx - 7, hy - 2, 245);
-        canvas.set_dot(hx - 7, hy - 3, 255);
-        canvas.set_dot(hx - 7, hy - 1, 255);
+        let (hc, hr) = project_iso(*hit, grid);
+        canvas.write_str(hc - 2, hr, "}->", 245);
     }
 }
 
-fn draw_archer(canvas: &mut BrailleCanvas, state: &GameState) {
+fn draw_archer(canvas: &mut MixedCanvas, state: &GameState) {
     let grid = &state.config.grid;
     let (ac, ar) = project_dot(state.config.archer_pos, grid);
     let (gc, gr) = project_dot(
@@ -259,7 +269,7 @@ fn draw_archer(canvas: &mut BrailleCanvas, state: &GameState) {
     // Ground shadow
     canvas.draw_shadow_ellipse(gc, gr + 2, 13, 3);
 
-    // High-detail kneeling armored hunter in Braille (from ref/archer.jpg)
+    // Braille body shading (armor + tunic + greaves)
     #[rustfmt::skip]
     const ARCHER_BODY: [&str; 20] = [
         "....#.#.#.......................",
@@ -289,11 +299,11 @@ fn draw_archer(canvas: &mut BrailleCanvas, state: &GameState) {
     for (sy, row) in ARCHER_BODY.iter().enumerate() {
         for (sx, ch) in row.chars().enumerate() {
             let lum = match ch {
-                '@' => Some(215), // Steel armor
-                'H' => Some(235), // Helmet / greaves highlight
-                '#' => Some(185), // Quiver / armor mid
-                'S' => Some(245), // Face
-                'T' => Some(155), // Tunic
+                '@' => Some(215),
+                'H' => Some(235),
+                '#' => Some(185),
+                'S' => Some(245),
+                'T' => Some(155),
                 't' => {
                     if (sx + sy) & 1 == 0 {
                         Some(105)
@@ -309,6 +319,11 @@ fn draw_archer(canvas: &mut BrailleCanvas, state: &GameState) {
         }
     }
 
+    // Crisp ASCII detail accents (quiver fletchings, helmet crest)
+    let (acc, acr) = project_iso(state.config.archer_pos, grid);
+    canvas.write_str(acc - 5, acr - 3, "\\|/", 220);
+    canvas.write_str(acc - 1, acr - 3, "_===_", 235);
+
     // Animated bow, string, and draw hand
     let pose = state.archer_pose();
     let (pull, bow_x, bow_y) = match pose {
@@ -319,54 +334,49 @@ fn draw_archer(canvas: &mut BrailleCanvas, state: &GameState) {
         ArcherPose::Release => (0, ox + 27, oy + 5),
     };
 
-    // Extended bow arm
-    canvas.draw_line(ox + 18, oy + 6, bow_x - 1, bow_y, 200);
-    canvas.draw_line(ox + 18, oy + 7, bow_x - 1, bow_y + 1, 170);
+    canvas.draw_line_dot(ox + 18, oy + 6, bow_x - 1, bow_y, 200);
+    canvas.draw_line_dot(bow_x - 2, bow_y - 6, bow_x + 1, bow_y - 3, 235);
+    canvas.draw_line_dot(bow_x + 1, bow_y - 3, bow_x + 1, bow_y + 3, 245);
+    canvas.draw_line_dot(bow_x + 1, bow_y + 3, bow_x - 2, bow_y + 6, 235);
 
-    // Curved recurve bow limbs
-    canvas.draw_line(bow_x - 2, bow_y - 6, bow_x + 1, bow_y - 3, 235);
-    canvas.draw_line(bow_x + 1, bow_y - 3, bow_x + 1, bow_y + 3, 245);
-    canvas.draw_line(bow_x + 1, bow_y + 3, bow_x - 2, bow_y + 6, 235);
-
-    // Bowstring & nocked arrow
     let draw_x = bow_x - 2 - pull;
-    canvas.draw_line(bow_x - 2, bow_y - 6, draw_x, bow_y, 210);
-    canvas.draw_line(draw_x, bow_y, bow_x - 2, bow_y + 6, 210);
+    canvas.draw_line_dot(bow_x - 2, bow_y - 6, draw_x, bow_y, 210);
+    canvas.draw_line_dot(draw_x, bow_y, bow_x - 2, bow_y + 6, 210);
     if pose != ArcherPose::Release && state.arrow.is_none() && state.arrows_left > 0 {
-        canvas.draw_line(draw_x, bow_y, bow_x + 5 - pull / 2, bow_y, 255);
+        canvas.draw_line_dot(draw_x, bow_y, bow_x + 5 - pull / 2, bow_y, 255);
         canvas.set_dot(bow_x + 6 - pull / 2, bow_y, 255);
     }
 
-    // 3D Ballistic Trajectory Arc: elevated bright flight arc + ground shadow arc + [+] impact
+    // 3D Ballistic Trajectory Arc + Ground Shadow + Target-Lock Feedback
     if state.arrow.is_none() && !state.round_over {
-        let arc = state.preview_trajectory(30);
-        let len = arc.len();
+        let (arc, hit, ground_land) = state.preview_trajectory_with_hit(42);
         for (i, pt) in arc.iter().enumerate() {
             let (fx, fy) = project_dot(*pt, grid);
             let (sx, sy) = project_dot(Vec3::new(pt.x, pt.y, 0.0), grid);
 
-            // Ground shadow arc directly under flight path
+            // Ground shadow arc on z = 0
             if i % 2 == 0 {
                 canvas.set_dot(sx, sy, 85);
             }
-
-            // Elevated bright-white flight arc
-            let is_end = i + 1 == len;
-            if is_end {
-                canvas.draw_line(fx, fy, sx, sy, 90); // Vertical height drop-line at end
-                canvas.draw_line(fx - 2, fy, fx + 2, fy, 255);
-                canvas.draw_line(fx, fy - 2, fx, fy + 2, 255);
-            } else {
-                canvas.set_dot(fx, fy, 250);
-                if i % 2 == 0 {
-                    canvas.set_dot(fx + 1, fy, 215);
-                }
+            // Elevated flight arc
+            canvas.set_dot(fx, fy, 250);
+            if i % 2 == 0 {
+                canvas.set_dot(fx + 1, fy, 210);
             }
+        }
+
+        if let Some((pts, hit_pos)) = hit {
+            let (hc, hr) = project_iso(hit_pos, grid);
+            canvas.write_str(hc - 1, hr, "[+]", 255);
+            canvas.write_str(hc + 3, hr - 1, &format!("+{pts}"), 255);
+        } else if let Some(gpos) = ground_land {
+            let (gc_land, gr_land) = project_iso(gpos, grid);
+            canvas.write_str(gc_land - 1, gr_land, "(o)", 215);
         }
     }
 }
 
-fn draw_flying_arrow(canvas: &mut BrailleCanvas, state: &GameState) {
+fn draw_flying_arrow(canvas: &mut MixedCanvas, state: &GameState) {
     let grid = &state.config.grid;
     let len = state.trail.len();
     for (i, pt) in state.trail.iter().enumerate() {
@@ -377,14 +387,12 @@ fn draw_flying_arrow(canvas: &mut BrailleCanvas, state: &GameState) {
         canvas.set_dot(sx, sy, 75);
     }
     if let Some(arrow) = state.arrow {
-        let (ax, ay) = project_dot(arrow.pos, grid);
-        canvas.draw_line(ax - 3, ay, ax + 1, ay, 255);
-        canvas.set_dot(ax + 1, ay - 1, 255);
-        canvas.set_dot(ax + 1, ay + 1, 255);
+        let (ac, ar) = project_iso(arrow.pos, grid);
+        canvas.write_str(ac - 1, ar, "->", 255);
     }
 }
 
-fn draw_hud(canvas: &mut BrailleCanvas, state: &GameState) {
+fn draw_hud(canvas: &mut MixedCanvas, state: &GameState) {
     let wind = wind_at(&state.config.wind, state.time);
     let wind_glyph = if wind.1 > 0.3 {
         "<="
@@ -408,7 +416,7 @@ fn draw_hud(canvas: &mut BrailleCanvas, state: &GameState) {
         wind.1,
         hit_tag
     );
-    canvas.write_overlay(0, 0, &top_hud, 245);
+    canvas.write_str(0, 0, &top_hud, 245);
 
     let filled = (state.power * 12.0).round() as usize;
     let bar: String = (0..12)
@@ -421,7 +429,7 @@ fn draw_hud(canvas: &mut BrailleCanvas, state: &GameState) {
         state.yaw,
         state.pitch
     );
-    canvas.write_overlay(0, canvas.height as i32 - 1, &bot_hud, 240);
+    canvas.write_str(0, canvas.height as i32 - 1, &bot_hud, 240);
 
     if state.round_over {
         let banner = format!(
@@ -429,11 +437,11 @@ fn draw_hud(canvas: &mut BrailleCanvas, state: &GameState) {
             state.score
         );
         let bx = (canvas.width as i32 - banner.len() as i32).max(0) / 2;
-        canvas.write_overlay(bx, canvas.height as i32 / 2, &banner, 255);
+        canvas.write_str(bx, canvas.height as i32 / 2, &banner, 255);
     }
 }
 
-fn encode_braille_ansi(canvas: &BrailleCanvas, out: &mut String) {
+fn encode_mixed_ansi(canvas: &MixedCanvas, out: &mut String) {
     const BIT_MAP: [(usize, usize, u8); 8] = [
         (0, 0, 0x01),
         (0, 1, 0x02),
@@ -450,7 +458,7 @@ fn encode_braille_ansi(canvas: &BrailleCanvas, out: &mut String) {
 
     for r in 0..canvas.height {
         for c in 0..canvas.width {
-            let (ch, lum) = if let Some(ov) = canvas.overlay[r * canvas.width + c] {
+            let (ch, lum) = if let Some(ov) = canvas.ascii[r * canvas.width + c] {
                 ov
             } else {
                 let mut mask = 0u8;
@@ -486,16 +494,16 @@ fn encode_braille_ansi(canvas: &BrailleCanvas, out: &mut String) {
     out.push_str("\x1b[0m");
 }
 
-/// Renders the entire 2.5D high-res Braille grayscale frame + HUD into `out` in one pass.
+/// Renders the entire 2.5D mixed ASCII + Braille grayscale frame + HUD into `out` in one pass.
 pub fn render_frame(state: &GameState, out: &mut String) {
     out.clear();
     let grid = &state.config.grid;
-    let mut canvas = BrailleCanvas::new(grid.width, grid.height);
+    let mut canvas = MixedCanvas::new(grid.width, grid.height);
 
     draw_background_and_ground(&mut canvas, state);
     draw_target(&mut canvas, state);
     draw_archer(&mut canvas, state);
     draw_flying_arrow(&mut canvas, state);
     draw_hud(&mut canvas, state);
-    encode_braille_ansi(&canvas, out);
+    encode_mixed_ansi(&canvas, out);
 }

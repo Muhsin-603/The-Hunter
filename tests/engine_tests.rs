@@ -194,3 +194,22 @@ fn archer_pose_transitions_idle_charging_and_release() {
     game.tick(0.35);
     assert_eq!(game.archer_pose(), ArcherPose::Idle);
 }
+
+#[test]
+fn cursor_aim_at_target_center_predicts_target_hit() {
+    let mut cfg = LevelConfig::level_1();
+    cfg.wind = WindConfig {
+        base_x: 0.0,
+        base_y: 0.0,
+        amplitude_x: 0.0,
+        amplitude_y: 0.0,
+        pattern: WindPattern::Sine { frequency: 1.0 },
+    };
+    let mut game = GameState::new(cfg);
+    let (tc, tr) = project_iso(cfg.target.pos, &cfg.grid);
+    game.aim_from_cursor(tc as u16, tr as u16);
+
+    assert!(game.yaw.abs() < 0.05);
+    let (_, hit, _) = game.preview_trajectory_with_hit(40);
+    assert!(hit.is_some());
+}
