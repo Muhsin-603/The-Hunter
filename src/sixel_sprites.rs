@@ -107,9 +107,9 @@ pub(crate) const HB_P_DRAW_3: [[Option<(u8, u8, u8)>; 28]; 24] = [
 ];
 
 pub(crate) const HB_ARROW: [[Option<(u8, u8, u8)>; 10]; 4] = [
-    [Some((104,81,63)),Some((136,111,85)),None,None,None,None,None,None,None,None,],
-    [Some((120,93,68)),Some((140,111,83)),Some((172,146,113)),Some((144,113,87)),Some((164,126,92)),Some((170,129,91)),Some((154,117,84)),Some((127,99,77)),Some((122,115,105)),Some((148,144,135)),],
-    [Some((87,65,47)),Some((98,76,56)),Some((107,85,64)),Some((91,66,49)),Some((103,73,52)),Some((102,73,49)),Some((102,72,49)),Some((77,56,43)),Some((71,67,61)),Some((88,82,73)),],
-    [Some((103,80,62)),Some((141,118,92)),None,None,None,None,None,None,None,None,],
+    [None,Some((146,118,86)),None,None,None,None,None,None,None,None,],
+    [Some((168,140,104)),Some((124,94,64)),Some((158,118,82)),Some((148,108,72)),Some((142,102,68)),Some((136,96,62)),Some((128,90,56)),Some((182,190,198)),Some((234,240,245)),Some((255,255,255)),],
+    [None,Some((146,118,86)),None,None,None,None,None,None,None,None,],
+    [None,None,None,None,None,None,None,None,None,None,],
 ];
 

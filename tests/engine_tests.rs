@@ -6,7 +6,7 @@ use the_hunter::engine::{
 use the_hunter::wasm::{
     wasm_aim_delta, wasm_frame_ptr, wasm_grid_height, wasm_grid_width, wasm_init,
     wasm_is_round_over, wasm_pointer_down, wasm_pointer_move, wasm_pointer_up, wasm_render_frame,
-    wasm_reset, wasm_tick,
+    wasm_reset, wasm_set_power, wasm_tick,
 };
 
 #[test]
@@ -269,6 +269,7 @@ fn wasm_exports_drive_game_loop_and_render_valid_utf8() {
     wasm_pointer_move(95, 18);
     wasm_aim_delta(0.02, 0.01);
     wasm_pointer_down(95, 18);
+    wasm_set_power(0.75);
     wasm_tick(0.4);
     wasm_pointer_up();
     wasm_tick(0.05);

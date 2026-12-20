@@ -51,6 +51,17 @@ pub extern "C" fn wasm_pointer_up() {
 }
 
 #[no_mangle]
+pub extern "C" fn wasm_set_power(draw_power: f32) {
+    WASM_GAME_STATE.with(|state_cell| {
+        let mut game_state = state_cell.borrow_mut();
+        if game_state.arrow.is_none() && !game_state.round_over && game_state.arrows_left > 0 {
+            game_state.charging = true;
+            game_state.power = draw_power.clamp(0.1, 1.0);
+        }
+    });
+}
+
+#[no_mangle]
 pub extern "C" fn wasm_aim_delta(yaw_delta: f32, pitch_delta: f32) {
     WASM_GAME_STATE.with(|state_cell| {
         state_cell.borrow_mut().aim_delta(yaw_delta, pitch_delta);

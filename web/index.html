@@ -36,20 +36,90 @@
       cursor: crosshair;
       touch-action: none;
     }
-    #reset-button {
+    #top-buttons {
       position: fixed;
       top: 10px;
       right: 12px;
-      padding: 8px 14px;
-      background: rgba(28, 32, 38, 0.85);
+      display: flex;
+      gap: 8px;
+      z-index: 30;
+    }
+    .hud-button {
+      padding: 8px 13px;
+      background: rgba(28, 32, 38, 0.88);
       color: #e8eef4;
       border: 1px solid #687078;
       border-radius: 6px;
       font: 600 13px ui-monospace, "Cascadia Mono", monospace;
-      z-index: 10;
       cursor: pointer;
     }
-    #reset-button:active { background: #3c4248; }
+    .hud-button:active { background: #3c4248; }
+    #joystick-base {
+      position: fixed;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      background: rgba(24, 28, 34, 0.42);
+      border: 2px solid rgba(220, 226, 232, 0.55);
+      touch-action: none;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #joystick-base.move-mode {
+      border-style: dashed;
+      border-color: #9ad17a;
+      background: rgba(40, 62, 40, 0.35);
+    }
+    #joystick-knob {
+      width: 42%;
+      height: 42%;
+      border-radius: 50%;
+      background: rgba(230, 236, 242, 0.72);
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      pointer-events: none;
+      transform: translate(0px, 0px);
+    }
+    #settings-panel {
+      display: none;
+      position: fixed;
+      top: 52px;
+      right: 12px;
+      width: 240px;
+      background: rgba(18, 22, 28, 0.96);
+      border: 1px solid #687078;
+      border-radius: 8px;
+      padding: 12px;
+      z-index: 40;
+      font-size: 12px;
+      gap: 10px;
+      flex-direction: column;
+    }
+    #settings-panel.open { display: flex; }
+    .settings-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    #joystick-size-slider {
+      width: 120px;
+      accent-color: #9ad17a;
+    }
+    #settings-actions {
+      display: flex;
+      gap: 8px;
+    }
+    #settings-actions .hud-button {
+      flex: 1;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    #move-joystick-button.active {
+      border-color: #9ad17a;
+      color: #9ad17a;
+    }
     #rotate-notice {
       display: none;
       position: fixed;
@@ -61,7 +131,7 @@
       text-align: center;
       padding: 24px;
       font-size: 18px;
-      z-index: 20;
+      z-index: 50;
     }
     @media (orientation: portrait) and (max-width: 768px) {
       #rotate-notice { display: flex; }
@@ -71,7 +141,32 @@
 <body>
   <div id="game-container">
     <canvas id="game-canvas"></canvas>
-    <button id="reset-button" type="button" aria-label="Reset round">R</button>
+
+    <div id="top-buttons">
+      <button id="settings-button" class="hud-button" type="button" aria-label="Settings">&#9881;</button>
+      <button id="reset-button" class="hud-button" type="button" aria-label="Reset round">R</button>
+    </div>
+
+    <div id="settings-panel" aria-label="Joystick settings">
+      <div class="settings-row">
+        <label for="joystick-visible-toggle">Show Joystick</label>
+        <input id="joystick-visible-toggle" type="checkbox">
+      </div>
+      <div class="settings-row">
+        <label for="joystick-size-slider">Size (<span id="joystick-size-value">120</span>px)</label>
+        <input id="joystick-size-slider" type="range" min="80" max="200" step="4" value="120">
+      </div>
+      <div id="settings-actions">
+        <button id="move-joystick-button" class="hud-button" type="button">Move</button>
+        <button id="reset-layout-button" class="hud-button" type="button">Reset</button>
+        <button id="close-settings-button" class="hud-button" type="button">Done</button>
+      </div>
+    </div>
+
+    <div id="joystick-base" aria-label="Aim and draw joystick">
+      <div id="joystick-knob"></div>
+    </div>
+
     <div id="rotate-notice">Rotate your phone to landscape to play The Hunter.</div>
   </div>
 
@@ -80,11 +175,57 @@
     const CELL_HEIGHT = 18;
     const DEFAULT_BACKGROUND_COLOR = "rgb(12,12,14)";
     const DEFAULT_FOREGROUND_COLOR = "rgb(232,238,244)";
+    const SETTINGS_STORAGE_KEY = "the_hunter_joystick_settings_v1";
 
     function registerOfflineServiceWorker() {
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js").catch(() => {});
       }
+    }
+
+    function detectTouchDevice() {
+      return (
+        window.matchMedia("(pointer: coarse)").matches ||
+        navigator.maxTouchPoints > 0
+      );
+    }
+
+    function loadJoystickSettings() {
+      const defaultSize = 120;
+      const defaultSettings = {
+        visible: detectTouchDevice(),
+        size: defaultSize,
+        left: 28,
+        top: Math.max(48, window.innerHeight - defaultSize - 44),
+      };
+      try {
+        const storedText = localStorage.getItem(SETTINGS_STORAGE_KEY);
+        if (!storedText) {
+          return defaultSettings;
+        }
+        const parsed = JSON.parse(storedText);
+        return {
+          visible: typeof parsed.visible === "boolean" ? parsed.visible : defaultSettings.visible,
+          size: Number.isFinite(parsed.size) ? Math.min(200, Math.max(80, parsed.size)) : defaultSize,
+          left: Number.isFinite(parsed.left) ? parsed.left : defaultSettings.left,
+          top: Number.isFinite(parsed.top) ? parsed.top : defaultSettings.top,
+        };
+      } catch (_error) {
+        return defaultSettings;
+      }
+    }
+
+    function saveJoystickSettings(joystickSettings) {
+      try {
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(joystickSettings));
+      } catch (_error) {}
+    }
+
+    function clampJoystickPosition(joystickSettings) {
+      const maxLeft = Math.max(8, window.innerWidth - joystickSettings.size - 8);
+      const maxTop = Math.max(8, window.innerHeight - joystickSettings.size - 8);
+      joystickSettings.left = Math.min(maxLeft, Math.max(8, joystickSettings.left));
+      joystickSettings.top = Math.min(maxTop, Math.max(8, joystickSettings.top));
     }
 
     function drawAnsiFrameOnCanvas(canvasContext, ansiText, gridWidth, gridHeight) {
@@ -103,7 +244,6 @@
       while (textIndex < textLength) {
         const charCode = ansiText.charCodeAt(textIndex);
 
-        // Parse ANSI CSI escape sequence (\x1b[...m)
         if (charCode === 27 && ansiText.charCodeAt(textIndex + 1) === 91) {
           const sequenceEnd = ansiText.indexOf("m", textIndex + 2);
           if (sequenceEnd !== -1) {
@@ -206,13 +346,181 @@
       const canvasContext = canvasElement.getContext("2d");
       const utf8Decoder = new TextDecoder("utf-8");
 
-      let isPointerDown = false;
+      const joystickBase = document.getElementById("joystick-base");
+      const joystickKnob = document.getElementById("joystick-knob");
+      const settingsButton = document.getElementById("settings-button");
+      const settingsPanel = document.getElementById("settings-panel");
+      const visibleToggle = document.getElementById("joystick-visible-toggle");
+      const sizeSlider = document.getElementById("joystick-size-slider");
+      const sizeValueLabel = document.getElementById("joystick-size-value");
+      const moveJoystickButton = document.getElementById("move-joystick-button");
+      const resetLayoutButton = document.getElementById("reset-layout-button");
+      const closeSettingsButton = document.getElementById("close-settings-button");
+
+      let joystickSettings = loadJoystickSettings();
+      let isMoveModeActive = false;
+      let isDraggingJoystickBase = false;
+      let isJoystickPulling = false;
+      let activeJoystickPointerId = null;
+      let dragBaseOffsetX = 0;
+      let dragBaseOffsetY = 0;
+
+      function applyJoystickLayout() {
+        clampJoystickPosition(joystickSettings);
+        joystickBase.style.display = joystickSettings.visible ? "flex" : "none";
+        joystickBase.style.width = `${joystickSettings.size}px`;
+        joystickBase.style.height = `${joystickSettings.size}px`;
+        joystickBase.style.left = `${joystickSettings.left}px`;
+        joystickBase.style.top = `${joystickSettings.top}px`;
+        joystickBase.classList.toggle("move-mode", isMoveModeActive);
+        moveJoystickButton.classList.toggle("active", isMoveModeActive);
+        visibleToggle.checked = joystickSettings.visible;
+        sizeSlider.value = String(joystickSettings.size);
+        sizeValueLabel.textContent = String(joystickSettings.size);
+      }
+
+      function updateJoystickPull(clientX, clientY) {
+        const baseBounds = joystickBase.getBoundingClientRect();
+        const centerX = baseBounds.left + baseBounds.width / 2;
+        const centerY = baseBounds.top + baseBounds.height / 2;
+        const maxRadius = baseBounds.width * 0.36;
+
+        let offsetX = clientX - centerX;
+        let offsetY = clientY - centerY;
+        const pullDistance = Math.hypot(offsetX, offsetY);
+        if (pullDistance > maxRadius) {
+          const clampScale = maxRadius / pullDistance;
+          offsetX *= clampScale;
+          offsetY *= clampScale;
+        }
+        joystickKnob.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+
+        const normalizedX = offsetX / Math.max(1, maxRadius);
+        const normalizedY = offsetY / Math.max(1, maxRadius);
+        const pullFraction = Math.min(1, pullDistance / Math.max(1, maxRadius));
+
+        const nominalTargetColumn = gridWidth * 0.825;
+        const nominalTargetRow = gridHeight * 0.68;
+        const aimColumn = Math.round(nominalTargetColumn + normalizedX * 20);
+        const aimRow = Math.round(nominalTargetRow + normalizedY * 14);
+
+        exports.wasm_pointer_move(
+          Math.max(0, Math.min(gridWidth - 1, aimColumn)),
+          Math.max(0, Math.min(gridHeight - 1, aimRow))
+        );
+        exports.wasm_set_power(Math.max(0.12, pullFraction));
+      }
+
+      function resetJoystickKnob() {
+        joystickKnob.style.transform = "translate(0px, 0px)";
+      }
+
+      applyJoystickLayout();
+
+      joystickBase.addEventListener("pointerdown", (pointerEvent) => {
+        pointerEvent.preventDefault();
+        pointerEvent.stopPropagation();
+        activeJoystickPointerId = pointerEvent.pointerId;
+        joystickBase.setPointerCapture(pointerEvent.pointerId);
+
+        if (isMoveModeActive) {
+          isDraggingJoystickBase = true;
+          dragBaseOffsetX = pointerEvent.clientX - joystickSettings.left;
+          dragBaseOffsetY = pointerEvent.clientY - joystickSettings.top;
+          return;
+        }
+
+        isJoystickPulling = true;
+        updateJoystickPull(pointerEvent.clientX, pointerEvent.clientY);
+      });
+
+      joystickBase.addEventListener("pointermove", (pointerEvent) => {
+        if (pointerEvent.pointerId !== activeJoystickPointerId) {
+          return;
+        }
+        if (isDraggingJoystickBase) {
+          joystickSettings.left = pointerEvent.clientX - dragBaseOffsetX;
+          joystickSettings.top = pointerEvent.clientY - dragBaseOffsetY;
+          applyJoystickLayout();
+          saveJoystickSettings(joystickSettings);
+          return;
+        }
+        if (isJoystickPulling) {
+          updateJoystickPull(pointerEvent.clientX, pointerEvent.clientY);
+        }
+      });
+
+      const endJoystickGesture = (pointerEvent) => {
+        if (pointerEvent.pointerId !== activeJoystickPointerId) {
+          return;
+        }
+        activeJoystickPointerId = null;
+        if (isDraggingJoystickBase) {
+          isDraggingJoystickBase = false;
+          saveJoystickSettings(joystickSettings);
+          return;
+        }
+        if (isJoystickPulling) {
+          isJoystickPulling = false;
+          resetJoystickKnob();
+          exports.wasm_pointer_up();
+        }
+      };
+      joystickBase.addEventListener("pointerup", endJoystickGesture);
+      joystickBase.addEventListener("pointercancel", endJoystickGesture);
+
+      settingsButton.addEventListener("click", () => {
+        settingsPanel.classList.toggle("open");
+      });
+
+      closeSettingsButton.addEventListener("click", () => {
+        isMoveModeActive = false;
+        settingsPanel.classList.remove("open");
+        applyJoystickLayout();
+      });
+
+      visibleToggle.addEventListener("change", () => {
+        joystickSettings.visible = visibleToggle.checked;
+        applyJoystickLayout();
+        saveJoystickSettings(joystickSettings);
+      });
+
+      sizeSlider.addEventListener("input", () => {
+        joystickSettings.size = Number(sizeSlider.value);
+        applyJoystickLayout();
+        saveJoystickSettings(joystickSettings);
+      });
+
+      moveJoystickButton.addEventListener("click", () => {
+        isMoveModeActive = !isMoveModeActive;
+        if (isMoveModeActive && !joystickSettings.visible) {
+          joystickSettings.visible = true;
+        }
+        applyJoystickLayout();
+        saveJoystickSettings(joystickSettings);
+      });
+
+      resetLayoutButton.addEventListener("click", () => {
+        joystickSettings.size = 120;
+        joystickSettings.left = 28;
+        joystickSettings.top = Math.max(48, window.innerHeight - 120 - 44);
+        joystickSettings.visible = true;
+        isMoveModeActive = false;
+        applyJoystickLayout();
+        saveJoystickSettings(joystickSettings);
+      });
+
+      window.addEventListener("resize", () => {
+        applyJoystickLayout();
+      });
+
+      // Desktop mouse & fallback direct canvas touch
+      let isCanvasPointerDown = false;
       let previousFrameTime = performance.now();
 
-      // Option A: One-thumb drag-and-release touch controls (also works with mouse)
       canvasElement.addEventListener("pointerdown", (pointerEvent) => {
         pointerEvent.preventDefault();
-        isPointerDown = true;
+        isCanvasPointerDown = true;
         canvasElement.setPointerCapture(pointerEvent.pointerId);
         const { gridColumn, gridRow } = clientPointToGridCell(
           canvasElement,
@@ -235,14 +543,14 @@
         exports.wasm_pointer_move(gridColumn, gridRow);
       });
 
-      const releasePointer = () => {
-        if (isPointerDown) {
-          isPointerDown = false;
+      const releaseCanvasPointer = () => {
+        if (isCanvasPointerDown) {
+          isCanvasPointerDown = false;
           exports.wasm_pointer_up();
         }
       };
-      canvasElement.addEventListener("pointerup", releasePointer);
-      canvasElement.addEventListener("pointercancel", releasePointer);
+      canvasElement.addEventListener("pointerup", releaseCanvasPointer);
+      canvasElement.addEventListener("pointercancel", releaseCanvasPointer);
 
       document.getElementById("reset-button").addEventListener("click", () => {
         exports.wasm_reset();
