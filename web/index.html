@@ -8,12 +8,20 @@
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>The Hunter</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --panel-bg: #0c0c0e;
+      --panel-border: #8a929a;
+      --panel-border-dim: #464c52;
+      --accent-green: #7da868;
+      --text-main: #e8eef4;
+      --text-muted: #8a929a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
       width: 100%;
       height: 100%;
       background: #0c0c0e;
-      color: #e8eef4;
+      color: var(--text-main);
       overflow: hidden;
       font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
       touch-action: none;
@@ -36,31 +44,45 @@
       cursor: crosshair;
       touch-action: none;
     }
+
+    /* Terminal-style corner buttons with notch safe-area insets and 44px touch targets */
     #top-buttons {
       position: fixed;
-      top: 10px;
-      right: 12px;
+      top: max(10px, env(safe-area-inset-top));
+      right: max(12px, env(safe-area-inset-right));
       display: flex;
-      gap: 8px;
+      gap: 6px;
       z-index: 30;
     }
-    .hud-button {
-      padding: 8px 13px;
-      background: rgba(28, 32, 38, 0.88);
-      color: #e8eef4;
-      border: 1px solid #687078;
-      border-radius: 6px;
-      font: 600 13px ui-monospace, "Cascadia Mono", monospace;
+    .icon-button {
+      width: 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(12, 12, 14, 0.92);
+      color: var(--text-main);
+      border: 1px solid var(--panel-border);
+      border-radius: 0;
+      font: 700 15px ui-monospace, "Cascadia Mono", monospace;
       cursor: pointer;
     }
-    .hud-button:active { background: #3c4248; }
+    .icon-button:active {
+      background: var(--text-main);
+      color: #0c0c0e;
+    }
+
+    /* Flat monochrome tactical joystick matching the ASCII/Braille range */
     #joystick-base {
       position: fixed;
       width: 120px;
       height: 120px;
       border-radius: 50%;
-      background: rgba(24, 28, 34, 0.42);
-      border: 2px solid rgba(220, 226, 232, 0.55);
+      background:
+        linear-gradient(rgba(180, 188, 196, 0.25), rgba(180, 188, 196, 0.25)) center / 1px 100% no-repeat,
+        linear-gradient(rgba(180, 188, 196, 0.25), rgba(180, 188, 196, 0.25)) center / 100% 1px no-repeat,
+        rgba(12, 12, 14, 0.45);
+      border: 1px dashed rgba(210, 218, 226, 0.6);
       touch-action: none;
       z-index: 15;
       display: flex;
@@ -68,70 +90,234 @@
       justify-content: center;
     }
     #joystick-base.move-mode {
-      border-style: dashed;
-      border-color: #9ad17a;
-      background: rgba(40, 62, 40, 0.35);
+      border: 2px dashed var(--accent-green);
+      background: rgba(125, 168, 104, 0.14);
+      z-index: 45;
     }
     #joystick-knob {
-      width: 42%;
-      height: 42%;
+      width: 34%;
+      height: 34%;
       border-radius: 50%;
-      background: rgba(230, 236, 242, 0.72);
-      border: 2px solid rgba(255, 255, 255, 0.9);
+      background: rgba(232, 238, 244, 0.78);
+      border: 1px solid #0c0c0e;
       pointer-events: none;
       transform: translate(0px, 0px);
     }
-    #settings-panel {
+
+    /* Sharp terminal-framed centered settings box */
+    #settings-backdrop {
       display: none;
       position: fixed;
-      top: 52px;
-      right: 12px;
-      width: 240px;
-      background: rgba(18, 22, 28, 0.96);
-      border: 1px solid #687078;
-      border-radius: 8px;
-      padding: 12px;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
       z-index: 40;
-      font-size: 12px;
-      gap: 10px;
-      flex-direction: column;
     }
-    #settings-panel.open { display: flex; }
+    #settings-backdrop.open { display: flex; }
+    #settings-panel {
+      width: min(310px, 92vw);
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      outline: 1px solid var(--panel-border-dim);
+      outline-offset: 3px;
+      border-radius: 0;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px dashed var(--panel-border-dim);
+      padding-bottom: 8px;
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-main);
+    }
+    .panel-subtitle {
+      font-size: 11px;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+    }
     .settings-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 12px;
+      min-height: 36px;
+    }
+    .settings-label {
+      font-size: 12px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text-main);
+    }
+    .size-readout {
+      font-size: 12px;
+      color: var(--accent-green);
+      font-weight: 700;
+    }
+
+    /* Terminal bracket toggle */
+    .toggle-switch {
+      position: relative;
+      width: 68px;
+      height: 34px;
+      flex-shrink: 0;
+    }
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .toggle-track {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0c0c0e;
+      border: 1px solid var(--panel-border-dim);
+      color: var(--text-muted);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+    }
+    .toggle-track::before {
+      content: "[OFF]";
+    }
+    .toggle-switch input:checked + .toggle-track {
+      border-color: var(--accent-green);
+      color: var(--accent-green);
+    }
+    .toggle-switch input:checked + .toggle-track::before {
+      content: "[ ON]";
+    }
+
+    /* Blocky terminal slider matching the power bar */
+    .slider-group {
+      display: flex;
+      flex-direction: column;
       gap: 8px;
+    }
+    .slider-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
     }
     #joystick-size-slider {
-      width: 120px;
-      accent-color: #9ad17a;
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 8px;
+      background: #1c2026;
+      border: 1px solid var(--panel-border-dim);
+      border-radius: 0;
+      outline: none;
+      cursor: pointer;
     }
+    #joystick-size-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 26px;
+      border-radius: 0;
+      background: var(--accent-green);
+      border: 1px solid var(--text-main);
+    }
+    #joystick-size-slider::-moz-range-thumb {
+      width: 18px;
+      height: 26px;
+      border-radius: 0;
+      background: var(--accent-green);
+      border: 1px solid var(--text-main);
+    }
+
+    /* Flat rectangular action buttons */
     #settings-actions {
-      display: flex;
-      gap: 8px;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
+      padding-top: 2px;
     }
-    #settings-actions .hud-button {
-      flex: 1;
-      padding: 6px 8px;
-      font-size: 12px;
+    .action-button {
+      height: 44px;
+      padding: 0 8px;
+      background: #0c0c0e;
+      color: var(--text-main);
+      border: 1px solid var(--panel-border);
+      border-radius: 0;
+      font: 700 11px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
     }
-    #move-joystick-button.active {
-      border-color: #9ad17a;
-      color: #9ad17a;
+    .action-button:active {
+      background: var(--text-main);
+      color: #0c0c0e;
     }
+    .action-button.primary {
+      background: var(--accent-green);
+      color: #0c0c0e;
+      border-color: var(--accent-green);
+    }
+
+    /* Sharp top banner during drag-to-move mode */
+    #move-mode-banner {
+      display: none;
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: 50%;
+      transform: translateX(-50%);
+      align-items: center;
+      gap: 10px;
+      padding: 6px 8px 6px 14px;
+      background: var(--panel-bg);
+      border: 1px solid var(--accent-green);
+      border-radius: 0;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-main);
+      z-index: 46;
+      white-space: nowrap;
+    }
+    #move-mode-banner.active { display: flex; }
+    #move-done-button {
+      height: 30px;
+      padding: 0 12px;
+      border: 1px solid var(--accent-green);
+      border-radius: 0;
+      background: var(--accent-green);
+      color: #0c0c0e;
+      font: 700 11px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
     #rotate-notice {
       display: none;
       position: fixed;
       inset: 0;
       background: #0c0c0e;
-      color: #e8eef4;
+      color: var(--text-main);
       align-items: center;
       justify-content: center;
       text-align: center;
       padding: 24px;
-      font-size: 18px;
-      z-index: 50;
+      font-size: 16px;
+      letter-spacing: 0.06em;
+      z-index: 60;
     }
     @media (orientation: portrait) and (max-width: 768px) {
       #rotate-notice { display: flex; }
@@ -143,23 +329,43 @@
     <canvas id="game-canvas"></canvas>
 
     <div id="top-buttons">
-      <button id="settings-button" class="hud-button" type="button" aria-label="Settings">&#9881;</button>
-      <button id="reset-button" class="hud-button" type="button" aria-label="Reset round">R</button>
+      <button id="settings-button" class="icon-button" type="button" aria-label="Controls settings">&#9881;</button>
+      <button id="reset-button" class="icon-button" type="button" aria-label="Reset round">R</button>
     </div>
 
-    <div id="settings-panel" aria-label="Joystick settings">
-      <div class="settings-row">
-        <label for="joystick-visible-toggle">Show Joystick</label>
-        <input id="joystick-visible-toggle" type="checkbox">
-      </div>
-      <div class="settings-row">
-        <label for="joystick-size-slider">Size (<span id="joystick-size-value">120</span>px)</label>
-        <input id="joystick-size-slider" type="range" min="80" max="200" step="4" value="120">
-      </div>
-      <div id="settings-actions">
-        <button id="move-joystick-button" class="hud-button" type="button">Move</button>
-        <button id="reset-layout-button" class="hud-button" type="button">Reset</button>
-        <button id="close-settings-button" class="hud-button" type="button">Done</button>
+    <div id="move-mode-banner" role="status">
+      <span>Drag joystick to place</span>
+      <button id="move-done-button" type="button">Done</button>
+    </div>
+
+    <div id="settings-backdrop" aria-hidden="true">
+      <div id="settings-panel" role="dialog" aria-label="Controls settings">
+        <div class="panel-header">
+          <span class="panel-title">Controls</span>
+          <span class="panel-subtitle">Touch Joystick</span>
+        </div>
+
+        <div class="settings-row">
+          <label class="settings-label" for="joystick-visible-toggle">Show Joystick</label>
+          <label class="toggle-switch">
+            <input id="joystick-visible-toggle" type="checkbox">
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <label class="settings-label" for="joystick-size-slider">Joystick Size</label>
+            <span class="size-readout"><span id="joystick-size-value">120</span>px</span>
+          </div>
+          <input id="joystick-size-slider" type="range" min="80" max="200" step="4" value="120">
+        </div>
+
+        <div id="settings-actions">
+          <button id="move-joystick-button" class="action-button" type="button">Move</button>
+          <button id="reset-layout-button" class="action-button" type="button">Reset</button>
+          <button id="close-settings-button" class="action-button primary" type="button">Done</button>
+        </div>
       </div>
     </div>
 
@@ -349,15 +555,18 @@
       const joystickBase = document.getElementById("joystick-base");
       const joystickKnob = document.getElementById("joystick-knob");
       const settingsButton = document.getElementById("settings-button");
-      const settingsPanel = document.getElementById("settings-panel");
+      const settingsBackdrop = document.getElementById("settings-backdrop");
       const visibleToggle = document.getElementById("joystick-visible-toggle");
       const sizeSlider = document.getElementById("joystick-size-slider");
       const sizeValueLabel = document.getElementById("joystick-size-value");
       const moveJoystickButton = document.getElementById("move-joystick-button");
+      const moveModeBanner = document.getElementById("move-mode-banner");
+      const moveDoneButton = document.getElementById("move-done-button");
       const resetLayoutButton = document.getElementById("reset-layout-button");
       const closeSettingsButton = document.getElementById("close-settings-button");
 
       let joystickSettings = loadJoystickSettings();
+      let isSettingsOpen = false;
       let isMoveModeActive = false;
       let isDraggingJoystickBase = false;
       let isJoystickPulling = false;
@@ -373,7 +582,9 @@
         joystickBase.style.left = `${joystickSettings.left}px`;
         joystickBase.style.top = `${joystickSettings.top}px`;
         joystickBase.classList.toggle("move-mode", isMoveModeActive);
-        moveJoystickButton.classList.toggle("active", isMoveModeActive);
+        settingsBackdrop.classList.toggle("open", isSettingsOpen && !isMoveModeActive);
+        settingsBackdrop.setAttribute("aria-hidden", String(!(isSettingsOpen && !isMoveModeActive)));
+        moveModeBanner.classList.toggle("active", isMoveModeActive);
         visibleToggle.checked = joystickSettings.visible;
         sizeSlider.value = String(joystickSettings.size);
         sizeValueLabel.textContent = String(joystickSettings.size);
@@ -470,12 +681,22 @@
       joystickBase.addEventListener("pointercancel", endJoystickGesture);
 
       settingsButton.addEventListener("click", () => {
-        settingsPanel.classList.toggle("open");
+        isSettingsOpen = !isSettingsOpen;
+        isMoveModeActive = false;
+        applyJoystickLayout();
+      });
+
+      settingsBackdrop.addEventListener("click", (clickEvent) => {
+        if (clickEvent.target === settingsBackdrop) {
+          isSettingsOpen = false;
+          isMoveModeActive = false;
+          applyJoystickLayout();
+        }
       });
 
       closeSettingsButton.addEventListener("click", () => {
+        isSettingsOpen = false;
         isMoveModeActive = false;
-        settingsPanel.classList.remove("open");
         applyJoystickLayout();
       });
 
@@ -492,12 +713,16 @@
       });
 
       moveJoystickButton.addEventListener("click", () => {
-        isMoveModeActive = !isMoveModeActive;
-        if (isMoveModeActive && !joystickSettings.visible) {
-          joystickSettings.visible = true;
-        }
+        joystickSettings.visible = true;
+        isMoveModeActive = true;
         applyJoystickLayout();
         saveJoystickSettings(joystickSettings);
+      });
+
+      moveDoneButton.addEventListener("click", () => {
+        isMoveModeActive = false;
+        isSettingsOpen = false;
+        applyJoystickLayout();
       });
 
       resetLayoutButton.addEventListener("click", () => {
@@ -519,6 +744,9 @@
       let previousFrameTime = performance.now();
 
       canvasElement.addEventListener("pointerdown", (pointerEvent) => {
+        if (isSettingsOpen || isMoveModeActive) {
+          return;
+        }
         pointerEvent.preventDefault();
         isCanvasPointerDown = true;
         canvasElement.setPointerCapture(pointerEvent.pointerId);
@@ -533,6 +761,9 @@
       });
 
       canvasElement.addEventListener("pointermove", (pointerEvent) => {
+        if (isSettingsOpen || isMoveModeActive) {
+          return;
+        }
         const { gridColumn, gridRow } = clientPointToGridCell(
           canvasElement,
           pointerEvent.clientX,

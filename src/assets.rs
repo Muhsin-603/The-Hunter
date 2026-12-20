@@ -95,10 +95,19 @@ impl MixedCanvas {
     }
 
     fn set_char(&mut self, column: i32, row: i32, character: char, luminance: u8) {
+        self.set_char_color(column, row, character, (luminance, luminance, luminance));
+    }
+
+    fn set_char_color(
+        &mut self,
+        column: i32,
+        row: i32,
+        character: char,
+        foreground_color: RgbColor,
+    ) {
         if column >= 0 && row >= 0 {
             let (col_index, row_index) = (column as usize, row as usize);
             if col_index < self.width && row_index < self.height {
-                let foreground_color = (luminance, luminance, luminance);
                 self.overlay_cells[row_index * self.width + col_index] =
                     Some((character, foreground_color, None));
             }
@@ -504,6 +513,35 @@ fn draw_flying_arrow(canvas: &mut MixedCanvas, game_state: &GameState) {
     }
 }
 
+fn power_segment_color(segment_index: usize, total_segments: usize) -> RgbColor {
+    let progress = if total_segments <= 1 {
+        0.0
+    } else {
+        segment_index as f32 / (total_segments - 1) as f32
+    };
+    let slight_yellow: RgbColor = (248, 232, 112);
+    let orange: RgbColor = (245, 148, 42);
+    let red: RgbColor = (232, 48, 44);
+
+    if progress < 0.5 {
+        interpolate_rgb_color(slight_yellow, orange, progress * 2.0)
+    } else {
+        interpolate_rgb_color(orange, red, (progress - 0.5) * 2.0)
+    }
+}
+
+fn interpolate_rgb_color(start_color: RgbColor, end_color: RgbColor, factor: f32) -> RgbColor {
+    let clamped_factor = factor.clamp(0.0, 1.0);
+    (
+        (start_color.0 as f32 + (end_color.0 as f32 - start_color.0 as f32) * clamped_factor)
+            .round() as u8,
+        (start_color.1 as f32 + (end_color.1 as f32 - start_color.1 as f32) * clamped_factor)
+            .round() as u8,
+        (start_color.2 as f32 + (end_color.2 as f32 - start_color.2 as f32) * clamped_factor)
+            .round() as u8,
+    )
+}
+
 fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     let current_wind = wind_at(&game_state.config.wind, game_state.time);
     let wind_direction_glyph = if current_wind.1 > 0.3 {
@@ -530,24 +568,27 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     );
     canvas.write_str(0, 0, &top_hud_text, 245);
 
-    let filled_power_segments = (game_state.power * 12.0).round() as usize;
-    let power_bar: String = (0..12)
-        .map(|segment_index| {
-            if segment_index < filled_power_segments {
-                '#'
-            } else {
-                '-'
-            }
-        })
-        .collect();
+    let power_bar_segment_count = 12usize;
+    let filled_power_segments = (game_state.power * power_bar_segment_count as f32).round() as usize;
+    let power_bar_start_column = 6i32;
+    let hud_bottom_row = canvas.height as i32 - 1;
     let bottom_hud_text = format!(
-        " PWR:[{}] {:>3}% | AIM({:+.2},{:+.2}) | LClick/Space:Charge  Mouse/WASD:Aim  R:Reset  Q:Quit",
-        power_bar,
+        " PWR:[            ] {:>3}% | AIM({:+.2},{:+.2}) | LClick/Space:Charge  Mouse/WASD:Aim  R:Reset  Q:Quit",
         (game_state.power * 100.0).round() as u32,
         game_state.yaw,
         game_state.pitch
     );
-    canvas.write_str(0, canvas.height as i32 - 1, &bottom_hud_text, 240);
+    canvas.write_str(0, hud_bottom_row, &bottom_hud_text, 240);
+
+    for segment_index in 0..power_bar_segment_count {
+        let segment_column = power_bar_start_column + segment_index as i32;
+        if segment_index < filled_power_segments {
+            let segment_color = power_segment_color(segment_index, power_bar_segment_count);
+            canvas.set_char_color(segment_column, hud_bottom_row, '\u{2588}', segment_color);
+        } else {
+            canvas.set_char_color(segment_column, hud_bottom_row, '\u{2591}', (72, 76, 82));
+        }
+    }
 
     if game_state.round_over {
         let round_over_banner = format!(
