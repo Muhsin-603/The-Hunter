@@ -26,10 +26,8 @@
 
 ## Demo
 
-<!-- EDIT: Replace with a real gameplay screenshot or GIF -->
 <div align="center">
-  <!-- <img src="ref/demo.gif" alt="The Hunter Gameplay" width="100%"> -->
-  <em>Add a gameplay screenshot or GIF here.</em>
+  <img src="assets/demo.png" alt="The Hunter Gameplay" width="100%">
 </div>
 
 ---
