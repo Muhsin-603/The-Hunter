@@ -1,175 +1,236 @@
 use std::fmt::Write;
 
-use crate::engine::{project_iso, project_iso_f, wind_at, ArcherPose, GameState, GridConfig, Vec3};
+use crate::engine::{
+    comic_shake, project_iso, project_iso_f, wind_at, ArcherPose, GameState, GridConfig, Vec3,
+};
+
+#[path = "sixel_sprites.rs"]
+mod sixel_sprites;
+
+type RgbColor = (u8, u8, u8);
+
+const TERMINAL_BACKGROUND_COLOR: RgbColor = (12, 12, 14);
 
 struct MixedCanvas {
     width: usize,
     height: usize,
-    dot_w: usize,
-    dot_h: usize,
-    dots: Vec<u8>, // 0 = off, 1..=255 = grayscale luminance
-    ascii: Vec<Option<(char, u8)>>,
+    dot_width: usize,
+    dot_height: usize,
+    braille_dot_luminances: Vec<u8>, // 0 = off, 1..=255 = grayscale luminance
+    overlay_cells: Vec<Option<(char, RgbColor, Option<RgbColor>)>>,
 }
 
 impl MixedCanvas {
     fn new(width: usize, height: usize) -> Self {
-        let dot_w = width * 2;
-        let dot_h = height * 4;
+        let dot_width = width * 2;
+        let dot_height = height * 4;
         Self {
             width,
             height,
-            dot_w,
-            dot_h,
-            dots: vec![0; dot_w * dot_h],
-            ascii: vec![None; width * height],
+            dot_width,
+            dot_height,
+            braille_dot_luminances: vec![0; dot_width * dot_height],
+            overlay_cells: vec![None; width * height],
         }
     }
 
-    fn set_dot(&mut self, x: i32, y: i32, lum: u8) {
-        if x >= 0 && y >= 0 {
-            let (ux, uy) = (x as usize, y as usize);
-            if ux < self.dot_w && uy < self.dot_h {
-                self.dots[uy * self.dot_w + ux] = lum;
+    fn set_dot(&mut self, dot_x: i32, dot_y: i32, luminance: u8) {
+        if dot_x >= 0 && dot_y >= 0 {
+            let (unsigned_x, unsigned_y) = (dot_x as usize, dot_y as usize);
+            if unsigned_x < self.dot_width && unsigned_y < self.dot_height {
+                self.braille_dot_luminances[unsigned_y * self.dot_width + unsigned_x] = luminance;
             }
         }
     }
 
-    fn clear_dot(&mut self, x: i32, y: i32) {
-        self.set_dot(x, y, 0);
+    fn clear_dot(&mut self, dot_x: i32, dot_y: i32) {
+        self.set_dot(dot_x, dot_y, 0);
     }
 
-    fn draw_line_dot(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, lum: u8) {
-        let dx = (x1 - x0).abs();
-        let dy = -(y1 - y0).abs();
-        let sx = if x0 < x1 { 1 } else { -1 };
-        let sy = if y0 < y1 { 1 } else { -1 };
-        let mut err = dx + dy;
-        let (mut x, mut y) = (x0, y0);
+    fn draw_line_dot(&mut self, start_x: i32, start_y: i32, end_x: i32, end_y: i32, luminance: u8) {
+        let delta_x = (end_x - start_x).abs();
+        let negative_delta_y = -(end_y - start_y).abs();
+        let step_x = if start_x < end_x { 1 } else { -1 };
+        let step_y = if start_y < end_y { 1 } else { -1 };
+        let mut line_error = delta_x + negative_delta_y;
+        let (mut current_x, mut current_y) = (start_x, start_y);
         loop {
-            self.set_dot(x, y, lum);
-            if x == x1 && y == y1 {
+            self.set_dot(current_x, current_y, luminance);
+            if current_x == end_x && current_y == end_y {
                 break;
             }
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x += sx;
+            let doubled_error = 2 * line_error;
+            if doubled_error >= negative_delta_y {
+                line_error += negative_delta_y;
+                current_x += step_x;
             }
-            if e2 <= dx {
-                err += dx;
-                y += sy;
+            if doubled_error <= delta_x {
+                line_error += delta_x;
+                current_y += step_y;
             }
         }
     }
 
-    fn draw_shadow_ellipse(&mut self, cx: i32, cy: i32, rx: i32, ry: i32) {
-        for dy in -ry..=ry {
-            for dx in -rx..=rx {
-                let d2 = (dx as f32 / rx.max(1) as f32).powi(2)
-                    + (dy as f32 / ry.max(1) as f32).powi(2);
-                if d2 <= 1.0 && ((dx + dy) & 1 == 0 || d2 < 0.45) {
-                    self.set_dot(cx + dx, cy + dy, 48);
+    fn draw_shadow_ellipse(
+        &mut self,
+        center_x: i32,
+        center_y: i32,
+        radius_x: i32,
+        radius_y: i32,
+    ) {
+        for offset_y in -radius_y..=radius_y {
+            for offset_x in -radius_x..=radius_x {
+                let normalized_distance_squared =
+                    (offset_x as f32 / radius_x.max(1) as f32).powi(2)
+                        + (offset_y as f32 / radius_y.max(1) as f32).powi(2);
+                let passes_dither = (offset_x + offset_y) & 1 == 0;
+                if normalized_distance_squared <= 1.0
+                    && (passes_dither || normalized_distance_squared < 0.45)
+                {
+                    self.set_dot(center_x + offset_x, center_y + offset_y, 48);
                 }
             }
         }
     }
 
-    fn set_char(&mut self, col: i32, row: i32, ch: char, lum: u8) {
-        if col >= 0 && row >= 0 {
-            let (c, r) = (col as usize, row as usize);
-            if c < self.width && r < self.height {
-                self.ascii[r * self.width + c] = Some((ch, lum));
+    fn set_char(&mut self, column: i32, row: i32, character: char, luminance: u8) {
+        if column >= 0 && row >= 0 {
+            let (col_index, row_index) = (column as usize, row as usize);
+            if col_index < self.width && row_index < self.height {
+                let foreground_color = (luminance, luminance, luminance);
+                self.overlay_cells[row_index * self.width + col_index] =
+                    Some((character, foreground_color, None));
             }
         }
     }
 
-    fn write_str(&mut self, col: i32, row: i32, text: &str, lum: u8) {
-        for (i, ch) in text.chars().enumerate() {
-            self.set_char(col + i as i32, row, ch, lum);
+    fn set_halfblock_color(
+        &mut self,
+        column: i32,
+        row: i32,
+        top_pixel_color: Option<RgbColor>,
+        bottom_pixel_color: Option<RgbColor>,
+    ) {
+        if column >= 0 && row >= 0 {
+            let (col_index, row_index) = (column as usize, row as usize);
+            if col_index < self.width && row_index < self.height {
+                let cell_value = match (top_pixel_color, bottom_pixel_color) {
+                    (Some(top_color), Some(bottom_color)) => {
+                        Some(('\u{2580}', top_color, Some(bottom_color)))
+                    }
+                    (Some(top_color), None) => Some(('\u{2580}', top_color, None)),
+                    (None, Some(bottom_color)) => Some(('\u{2584}', bottom_color, None)),
+                    (None, None) => None,
+                };
+                if let Some(rendered_cell) = cell_value {
+                    self.overlay_cells[row_index * self.width + col_index] = Some(rendered_cell);
+                }
+            }
+        }
+    }
+
+    fn write_str(&mut self, start_column: i32, row: i32, text: &str, luminance: u8) {
+        for (char_offset, character) in text.chars().enumerate() {
+            self.set_char(start_column + char_offset as i32, row, character, luminance);
         }
     }
 }
 
-fn project_dot(pos: Vec3, grid: &GridConfig) -> (i32, i32) {
-    let (cf, rf) = project_iso_f(pos, grid);
-    ((cf * 2.0).round() as i32, (rf * 4.0).round() as i32)
+fn project_dot(world_position: Vec3, grid: &GridConfig) -> (i32, i32) {
+    let (column_float, row_float) = project_iso_f(world_position, grid);
+    (
+        (column_float * 2.0).round() as i32,
+        (row_float * 4.0).round() as i32,
+    )
 }
 
-fn hash2(x: i32, y: i32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(374761393) ^ (y as u32).wrapping_mul(668265263);
-    h = (h ^ (h >> 13)).wrapping_mul(1274126177);
-    h ^ (h >> 16)
+fn deterministic_hash_2d(coord_x: i32, coord_y: i32) -> u32 {
+    let mut hash_value =
+        (coord_x as u32).wrapping_mul(374761393) ^ (coord_y as u32).wrapping_mul(668265263);
+    hash_value = (hash_value ^ (hash_value >> 13)).wrapping_mul(1274126177);
+    hash_value ^ (hash_value >> 16)
 }
 
-fn draw_background_and_ground(canvas: &mut MixedCanvas, state: &GameState) {
-    let w = canvas.dot_w as i32;
-    let h = canvas.dot_h as i32;
-    let horizon = (h as f32 * 0.37) as i32; // ~44 dots (row 11), keeps archer cleanly on grass
+fn draw_background_and_ground(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let dot_width = canvas.dot_width as i32;
+    let dot_height = canvas.dot_height as i32;
+    let horizon_dot_y = (dot_height as f32 * 0.37) as i32;
 
     // Sun halo (Braille) + crisp ASCII core/rays
-    let (sun_x, sun_y) = (w * 80 / 100, 12);
-    for dy in -8..=8_i32 {
-        for dx in -8..=8_i32 {
-            let d2 = dx * dx + dy * dy;
-            if d2 <= 56 && d2 >= 18 && (dx + dy) & 1 == 0 {
-                canvas.set_dot(sun_x + dx, sun_y + dy, 150);
+    let (sun_dot_x, sun_dot_y) = (dot_width * 80 / 100, 12);
+    for offset_y in -8..=8_i32 {
+        for offset_x in -8..=8_i32 {
+            let distance_squared = offset_x * offset_x + offset_y * offset_y;
+            if (18..=56).contains(&distance_squared) && (offset_x + offset_y) & 1 == 0 {
+                canvas.set_dot(sun_dot_x + offset_x, sun_dot_y + offset_y, 150);
             }
         }
     }
-    let (sc, sr) = (sun_x / 2, sun_y / 4);
-    canvas.write_str(sc - 2, sr - 1, "\\ | /", 185);
-    canvas.write_str(sc - 3, sr, "--(@)--", 245);
-    canvas.write_str(sc - 2, sr + 1, "/ | \\", 185);
+    let (sun_column, sun_row) = (sun_dot_x / 2, sun_dot_y / 4);
+    canvas.write_str(sun_column - 2, sun_row - 1, "\\ | /", 185);
+    canvas.write_str(sun_column - 3, sun_row, "--(@)--", 245);
+    canvas.write_str(sun_column - 2, sun_row + 1, "/ | \\", 185);
 
-    // Wispy ASCII + Braille clouds
+    // Wispy ASCII clouds
     canvas.write_str(12, 2, "._.-~-._.", 140);
     canvas.write_str(10, 3, "(  ~ ~ ~  )", 115);
     canvas.write_str(44, 2, "_.-~~-._", 135);
     canvas.write_str(42, 3, "(   ~~   )", 110);
 
-    // Layered mountain ridges (Braille slopes + ASCII crest)
-    for x in 0..w {
-        let fx = x as f32;
-        let peak = horizon - 15 - ((fx * 0.036).sin() * 7.5 + (fx * 0.017).cos() * 5.0) as i32;
-        let p = peak.clamp(6, horizon - 2);
-        canvas.set_dot(x, p, 160);
-        let slope = ((fx + 1.0) * 0.036).sin() - (fx * 0.036).sin();
-        for y in (p + 1)..horizon {
-            let lit = slope < 0.0;
-            if (lit && (x + y) % 3 == 0) || (!lit && (x + y) % 2 == 0) {
-                canvas.set_dot(x, y, if lit { 105 } else { 70 });
+    // Layered mountain ridges (Braille slopes + crest)
+    for dot_x in 0..dot_width {
+        let dot_x_float = dot_x as f32;
+        let raw_peak_y = horizon_dot_y
+            - 15
+            - ((dot_x_float * 0.036).sin() * 7.5 + (dot_x_float * 0.017).cos() * 5.0) as i32;
+        let ridge_peak_y = raw_peak_y.clamp(6, horizon_dot_y - 2);
+        canvas.set_dot(dot_x, ridge_peak_y, 160);
+        let ridge_slope = ((dot_x_float + 1.0) * 0.036).sin() - (dot_x_float * 0.036).sin();
+        for dot_y in (ridge_peak_y + 1)..horizon_dot_y {
+            let is_sunlit_slope = ridge_slope < 0.0;
+            if (is_sunlit_slope && (dot_x + dot_y) % 3 == 0)
+                || (!is_sunlit_slope && (dot_x + dot_y) % 2 == 0)
+            {
+                let slope_luminance = if is_sunlit_slope { 105 } else { 70 };
+                canvas.set_dot(dot_x, dot_y, slope_luminance);
             }
         }
     }
 
-    // Forest treeline (Braille foliage + ASCII pine tips & trunks)
-    let horizon_row = horizon / 4;
-    for c in 0..canvas.width as i32 {
-        let h_tree = (hash2(c, 7) % 3) as i32;
-        let top = (horizon_row - 1 - h_tree).max(2);
-        canvas.set_char(c, top, if c % 2 == 0 { '^' } else { '*' }, 125);
-        for r in (top + 1)..horizon_row {
-            canvas.set_char(c, r, if (c + r) % 2 == 0 { '#' } else { 'A' }, 88);
+    // Forest treeline (ASCII pine tips & trunks)
+    let horizon_row = horizon_dot_y / 4;
+    for column in 0..canvas.width as i32 {
+        let tree_extra_height = (deterministic_hash_2d(column, 7) % 3) as i32;
+        let tree_top_row = (horizon_row - 1 - tree_extra_height).max(2);
+        let tip_character = if column % 2 == 0 { '^' } else { '*' };
+        canvas.set_char(column, tree_top_row, tip_character, 125);
+        for tree_row in (tree_top_row + 1)..horizon_row {
+            let foliage_character = if (column + tree_row) % 2 == 0 {
+                '#'
+            } else {
+                'A'
+            };
+            canvas.set_char(column, tree_row, foliage_character, 88);
         }
-        canvas.set_char(c, horizon_row, if c % 3 == 0 { '|' } else { '_' }, 72);
+        let trunk_character = if column % 3 == 0 { '|' } else { '_' };
+        canvas.set_char(column, horizon_row, trunk_character, 72);
     }
 
     // Organic hashed meadow grass & subtle pebbles (zero diagonal stripe artifact)
-    for r in (horizon_row + 1)..(canvas.height as i32 - 1) {
-        let depth_lum = 56 + ((r - horizon_row) * 2).min(34) as u8;
-        for c in 0..canvas.width as i32 {
-            let v = hash2(c, r) % 41;
-            match v {
-                0 => canvas.set_char(c, r, ',', depth_lum),
-                1 => canvas.set_char(c, r, '\'', depth_lum + 8),
-                2 => canvas.set_char(c, r, '`', depth_lum),
-                3 => canvas.set_char(c, r, '.', depth_lum.saturating_sub(6)),
+    for row in (horizon_row + 1)..(canvas.height as i32 - 1) {
+        let ground_luminance = 56 + ((row - horizon_row) * 2).min(34) as u8;
+        for column in 0..canvas.width as i32 {
+            let turf_hash = deterministic_hash_2d(column, row) % 41;
+            match turf_hash {
+                0 => canvas.set_char(column, row, ',', ground_luminance),
+                1 => canvas.set_char(column, row, '\'', ground_luminance + 8),
+                2 => canvas.set_char(column, row, '`', ground_luminance),
+                3 => canvas.set_char(column, row, '.', ground_luminance.saturating_sub(6)),
                 _ => {
-                    // Subtle Braille ground micro-texture
-                    let bx = c * 2 + (v as i32 & 1);
-                    let by = r * 4 + ((v as i32 >> 1) & 3);
-                    if v < 12 {
-                        canvas.set_dot(bx, by, depth_lum);
+                    let dot_x = column * 2 + (turf_hash as i32 & 1);
+                    let dot_y = row * 4 + ((turf_hash as i32 >> 1) & 3);
+                    if turf_hash < 12 {
+                        canvas.set_dot(dot_x, dot_y, ground_luminance);
                     }
                 }
             }
@@ -177,272 +238,256 @@ fn draw_background_and_ground(canvas: &mut MixedCanvas, state: &GameState) {
     }
 
     // Clean isometric range lane & distance posts (5m, 10m, 15m)
-    let grid = &state.config.grid;
-    let (l0x, l0y) = project_dot(Vec3::new(-0.5, -1.1, 0.0), grid);
-    let (l1x, l1y) = project_dot(Vec3::new(17.0, -1.1, 0.0), grid);
-    let (r0x, r0y) = project_dot(Vec3::new(-0.5, 1.1, 0.0), grid);
-    let (r1x, r1y) = project_dot(Vec3::new(17.0, 1.1, 0.0), grid);
-    canvas.draw_line_dot(l0x, l0y, l1x, l1y, 96);
-    canvas.draw_line_dot(r0x, r0y, r1x, r1y, 96);
+    let grid = &game_state.config.grid;
+    let (left_start_x, left_start_y) = project_dot(Vec3::new(-0.5, -1.1, 0.0), grid);
+    let (left_end_x, left_end_y) = project_dot(Vec3::new(17.0, -1.1, 0.0), grid);
+    let (right_start_x, right_start_y) = project_dot(Vec3::new(-0.5, 1.1, 0.0), grid);
+    let (right_end_x, right_end_y) = project_dot(Vec3::new(17.0, 1.1, 0.0), grid);
+    canvas.draw_line_dot(left_start_x, left_start_y, left_end_x, left_end_y, 96);
+    canvas.draw_line_dot(right_start_x, right_start_y, right_end_x, right_end_y, 96);
 
-    for (dist, label) in [(5.0_f32, "5m"), (10.0, "10m"), (15.0, "15m")] {
-        let (mc, mr) = project_iso(Vec3::new(dist, 1.25, 0.0), grid);
-        canvas.set_char(mc, mr, '|', 135);
-        canvas.write_str(mc + 1, mr, label, 115);
+    for (marker_distance, marker_label) in [(5.0_f32, "5m"), (10.0, "10m"), (15.0, "15m")] {
+        let (marker_column, marker_row) = project_iso(Vec3::new(marker_distance, 1.25, 0.0), grid);
+        canvas.set_char(marker_column, marker_row, '|', 135);
+        canvas.write_str(marker_column + 1, marker_row, marker_label, 115);
     }
 }
 
-fn draw_target(canvas: &mut MixedCanvas, state: &GameState) {
-    let grid = &state.config.grid;
-    let tpos = state.config.target.pos;
-    let (tc, tr) = project_dot(tpos, grid);
-    let (bc, br) = project_dot(Vec3::new(tpos.x, tpos.y, 0.0), grid);
+fn draw_target(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let grid = &game_state.config.grid;
+    let target_position = game_state.config.target.pos;
+    let (target_dot_x, target_dot_y) = project_dot(target_position, grid);
+    let (stand_base_x, stand_base_y) =
+        project_dot(Vec3::new(target_position.x, target_position.y, 0.0), grid);
 
     // Ground shadow
-    canvas.draw_shadow_ellipse(bc + 2, br + 2, 12, 3);
+    canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 12, 3);
 
     // 3-legged tripod stand (Braille + crisp ASCII feet)
-    canvas.draw_line_dot(tc - 3, tr + 8, bc - 8, br + 1, 155);
-    canvas.draw_line_dot(tc, tr + 8, bc + 1, br + 3, 175);
-    canvas.draw_line_dot(tc + 4, tr + 8, bc + 10, br + 1, 155);
-    canvas.set_char((bc - 8) / 2, (br + 1) / 4, '/', 165);
-    canvas.set_char((bc + 1) / 2, (br + 3) / 4, '|', 175);
-    canvas.set_char((bc + 10) / 2, (br + 1) / 4, '\\', 165);
+    canvas.draw_line_dot(target_dot_x - 3, target_dot_y + 8, stand_base_x - 8, stand_base_y + 1, 155);
+    canvas.draw_line_dot(target_dot_x, target_dot_y + 8, stand_base_x + 1, stand_base_y + 3, 175);
+    canvas.draw_line_dot(target_dot_x + 4, target_dot_y + 8, stand_base_x + 10, stand_base_y + 1, 155);
+    canvas.set_char((stand_base_x - 8) / 2, (stand_base_y + 1) / 4, '/', 165);
+    canvas.set_char((stand_base_x + 1) / 2, (stand_base_y + 3) / 4, '|', 175);
+    canvas.set_char((stand_base_x + 10) / 2, (stand_base_y + 1) / 4, '\\', 165);
 
     // 3D cylindrical side thickness
-    let rx = 10.0_f32;
-    let ry = 13.5_f32;
-    for dy in -14..=14_i32 {
-        for dx in -10..=14_i32 {
-            let norm = ((dx as f32 - 3.5) / rx).powi(2) + (dy as f32 / ry).powi(2);
-            if norm <= 1.0 {
-                canvas.set_dot(tc + dx, tr + dy, if dy > 4 { 115 } else { 150 });
+    let ellipse_radius_x = 10.0_f32;
+    let ellipse_radius_y = 13.5_f32;
+    for offset_y in -14..=14_i32 {
+        for offset_x in -10..=14_i32 {
+            let side_distance_squared =
+                ((offset_x as f32 - 3.5) / ellipse_radius_x).powi(2)
+                    + (offset_y as f32 / ellipse_radius_y).powi(2);
+            if side_distance_squared <= 1.0 {
+                let rim_luminance = if offset_y > 4 { 115 } else { 150 };
+                canvas.set_dot(target_dot_x + offset_x, target_dot_y + offset_y, rim_luminance);
             }
         }
     }
 
     // Concentric 3/4 angled target rings in Braille + crisp ASCII bullseye center
-    for dy in -14..=14_i32 {
-        for dx in -10..=10_i32 {
-            let norm = ((dx as f32 / rx).powi(2) + (dy as f32 / ry).powi(2)).sqrt();
-            if norm <= 1.0 {
-                if norm <= 0.22 {
-                    canvas.set_dot(tc + dx, tr + dy, 255);
-                } else if norm <= 0.42 {
-                    canvas.set_dot(tc + dx, tr + dy, 200);
-                } else if norm <= 0.63 {
-                    if (dx + dy) & 1 == 0 || norm < 0.56 {
-                        canvas.set_dot(tc + dx, tr + dy, 155);
+    for offset_y in -14..=14_i32 {
+        for offset_x in -10..=10_i32 {
+            let normalized_radius = ((offset_x as f32 / ellipse_radius_x).powi(2)
+                + (offset_y as f32 / ellipse_radius_y).powi(2))
+            .sqrt();
+            if normalized_radius <= 1.0 {
+                let dot_x = target_dot_x + offset_x;
+                let dot_y = target_dot_y + offset_y;
+                if normalized_radius <= 0.22 {
+                    canvas.set_dot(dot_x, dot_y, 255);
+                } else if normalized_radius <= 0.42 {
+                    canvas.set_dot(dot_x, dot_y, 200);
+                } else if normalized_radius <= 0.63 {
+                    if (offset_x + offset_y) & 1 == 0 || normalized_radius < 0.56 {
+                        canvas.set_dot(dot_x, dot_y, 155);
                     } else {
-                        canvas.clear_dot(tc + dx, tr + dy);
+                        canvas.clear_dot(dot_x, dot_y);
                     }
-                } else if norm <= 0.84 {
-                    if (dx + dy) & 1 == 0 {
-                        canvas.set_dot(tc + dx, tr + dy, 95);
+                } else if normalized_radius <= 0.84 {
+                    if (offset_x + offset_y) & 1 == 0 {
+                        canvas.set_dot(dot_x, dot_y, 95);
                     } else {
-                        canvas.clear_dot(tc + dx, tr + dy);
+                        canvas.clear_dot(dot_x, dot_y);
                     }
                 } else {
-                    canvas.set_dot(tc + dx, tr + dy, 240);
+                    canvas.set_dot(dot_x, dot_y, 240);
                 }
             }
         }
     }
-    let (tcc, tcr) = project_iso(tpos, grid);
-    canvas.set_char(tcc, tcr, '@', 255);
+    let (target_center_column, target_center_row) = project_iso(target_position, grid);
+    canvas.set_char(target_center_column, target_center_row, '@', 255);
 
-    // Stuck arrows
-    for hit in &state.stuck_arrows {
-        let (hc, hr) = project_iso(*hit, grid);
-        canvas.write_str(hc - 2, hr, "}->", 245);
+    // Stuck arrows embedded in target face
+    for stuck_arrow_position in &game_state.stuck_arrows {
+        let (stuck_column, stuck_row) = project_iso(*stuck_arrow_position, grid);
+        canvas.write_str(stuck_column - 2, stuck_row, "}->", 245);
     }
 }
 
-fn draw_archer(canvas: &mut MixedCanvas, state: &GameState) {
-    let grid = &state.config.grid;
-    let (ac, ar) = project_dot(state.config.archer_pos, grid);
-    let (gc, gr) = project_dot(
-        Vec3::new(state.config.archer_pos.x, state.config.archer_pos.y, 0.0),
+fn draw_color_halfblock_sprite<const WIDTH: usize>(
+    canvas: &mut MixedCanvas,
+    origin_column: i32,
+    origin_row: i32,
+    sprite_rows: &[[Option<RgbColor>; WIDTH]],
+) {
+    let row_count = sprite_rows.len();
+    for pixel_row in (0..row_count).step_by(2) {
+        let top_pixel_row = &sprite_rows[pixel_row];
+        let bottom_pixel_row = sprite_rows.get(pixel_row + 1);
+        for pixel_column in 0..WIDTH {
+            let top_pixel_color = top_pixel_row[pixel_column];
+            let bottom_pixel_color = bottom_pixel_row.and_then(|next_row| next_row[pixel_column]);
+            canvas.set_halfblock_color(
+                origin_column + pixel_column as i32,
+                origin_row + (pixel_row / 2) as i32,
+                top_pixel_color,
+                bottom_pixel_color,
+            );
+        }
+    }
+}
+
+fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let grid = &game_state.config.grid;
+    let (archer_column, archer_row) = project_iso(game_state.config.archer_pos, grid);
+    let (ground_dot_x, ground_dot_y) = project_dot(
+        Vec3::new(
+            game_state.config.archer_pos.x,
+            game_state.config.archer_pos.y,
+            0.0,
+        ),
         grid,
     );
 
-    // Ground shadow
-    canvas.draw_shadow_ellipse(gc, gr + 2, 13, 3);
+    // Ground shadow under kneeling ranger
+    canvas.draw_shadow_ellipse(ground_dot_x + 2, ground_dot_y + 6, 18, 4);
 
-    // Braille body shading (armor + tunic + greaves)
-    #[rustfmt::skip]
-    const ARCHER_BODY: [&str; 20] = [
-        "....#.#.#.......................",
-        "....#.#.#....@@@@@..............",
-        ".....###....@@@@@@@.............",
-        "....#####...@@##@@S.............",
-        "...######..@@@@@@@@.............",
-        "....#####.@@@@@@@@@.............",
-        "....####.@@@@@TTTTT.............",
-        "....###..@@@@TTTTTT.............",
-        "....##..@@@@@TTtTTT.............",
-        ".......@@@@@@TTTTTt.............",
-        "......TTTt@@@@TTTTT@............",
-        ".....TTTTTTt@@@@@@HH............",
-        ".....TTTTTTTT@@@@@HHH...........",
-        "....TTTTTtTTTT@...HHHH..........",
-        "....tTTTT..TTT....HHH...........",
-        "...HHHtt..........HHH...........",
-        "...HHH............HHHH..........",
-        "..HHHH............HHHH..........",
-        "..HHHHH...........HHHHH.........",
-        "................................",
-    ];
-
-    let ox = ac - 12;
-    let oy = ar - 11;
-    for (sy, row) in ARCHER_BODY.iter().enumerate() {
-        for (sx, ch) in row.chars().enumerate() {
-            let lum = match ch {
-                '@' => Some(215),
-                'H' => Some(235),
-                '#' => Some(185),
-                'S' => Some(245),
-                'T' => Some(155),
-                't' => {
-                    if (sx + sy) & 1 == 0 {
-                        Some(105)
-                    } else {
-                        None
-                    }
-                }
-                _ => None,
-            };
-            if let Some(l) = lum {
-                canvas.set_dot(ox + sx as i32, oy + sy as i32, l);
-            }
-        }
-    }
-
-    // Crisp ASCII detail accents (quiver fletchings, helmet crest)
-    let (acc, acr) = project_iso(state.config.archer_pos, grid);
-    canvas.write_str(acc - 5, acr - 3, "\\|/", 220);
-    canvas.write_str(acc - 1, acr - 3, "_===_", 235);
-
-    // Animated bow, string, and draw hand
-    let pose = state.archer_pose();
-    let (pull, bow_x, bow_y) = match pose {
-        ArcherPose::Idle => (0, ox + 26, oy + 6),
-        ArcherPose::Charging(0) => (2, ox + 26, oy + 6),
-        ArcherPose::Charging(1) => (4, ox + 26, oy + 6),
-        ArcherPose::Charging(_) => (6, ox + 26, oy + 6),
-        ArcherPose::Release => (0, ox + 27, oy + 5),
+    // Half-block ranger sprite with olive-green hood color revealed and rest grayscale
+    let (shake_column_offset, shake_row_offset) = comic_shake(game_state.time);
+    let selected_player_frame = match game_state.archer_pose() {
+        ArcherPose::Idle => &sixel_sprites::HB_P_DRAW_0,
+        ArcherPose::Charging(0) => &sixel_sprites::HB_P_DRAW_1,
+        ArcherPose::Charging(_) => &sixel_sprites::HB_P_DRAW_2,
+        ArcherPose::Release => &sixel_sprites::HB_P_DRAW_3,
     };
-
-    canvas.draw_line_dot(ox + 18, oy + 6, bow_x - 1, bow_y, 200);
-    canvas.draw_line_dot(bow_x - 2, bow_y - 6, bow_x + 1, bow_y - 3, 235);
-    canvas.draw_line_dot(bow_x + 1, bow_y - 3, bow_x + 1, bow_y + 3, 245);
-    canvas.draw_line_dot(bow_x + 1, bow_y + 3, bow_x - 2, bow_y + 6, 235);
-
-    let draw_x = bow_x - 2 - pull;
-    canvas.draw_line_dot(bow_x - 2, bow_y - 6, draw_x, bow_y, 210);
-    canvas.draw_line_dot(draw_x, bow_y, bow_x - 2, bow_y + 6, 210);
-    if pose != ArcherPose::Release && state.arrow.is_none() && state.arrows_left > 0 {
-        canvas.draw_line_dot(draw_x, bow_y, bow_x + 5 - pull / 2, bow_y, 255);
-        canvas.set_dot(bow_x + 6 - pull / 2, bow_y, 255);
-    }
+    draw_color_halfblock_sprite(
+        canvas,
+        archer_column - 11 + shake_column_offset,
+        archer_row - 8 + shake_row_offset,
+        selected_player_frame,
+    );
 
     // 3D Ballistic Trajectory Arc + Ground Shadow + Target-Lock Feedback
-    if state.arrow.is_none() && !state.round_over {
-        let (arc, hit, ground_land) = state.preview_trajectory_with_hit(42);
-        for (i, pt) in arc.iter().enumerate() {
-            let (fx, fy) = project_dot(*pt, grid);
-            let (sx, sy) = project_dot(Vec3::new(pt.x, pt.y, 0.0), grid);
+    if game_state.arrow.is_none() && !game_state.round_over {
+        let (arc_points, target_hit, ground_landing) = game_state.preview_trajectory_with_hit(42);
+        for (point_index, world_point) in arc_points.iter().enumerate() {
+            let (flight_dot_x, flight_dot_y) = project_dot(*world_point, grid);
+            let (shadow_dot_x, shadow_dot_y) =
+                project_dot(Vec3::new(world_point.x, world_point.y, 0.0), grid);
 
-            // Ground shadow arc on z = 0
-            if i % 2 == 0 {
-                canvas.set_dot(sx, sy, 85);
+            if point_index % 2 == 0 {
+                canvas.set_dot(shadow_dot_x, shadow_dot_y, 85);
             }
-            // Elevated flight arc
-            canvas.set_dot(fx, fy, 250);
-            if i % 2 == 0 {
-                canvas.set_dot(fx + 1, fy, 210);
+            canvas.set_dot(flight_dot_x, flight_dot_y, 250);
+            if point_index % 2 == 0 {
+                canvas.set_dot(flight_dot_x + 1, flight_dot_y, 210);
             }
         }
 
-        if let Some((pts, hit_pos)) = hit {
-            let (hc, hr) = project_iso(hit_pos, grid);
-            canvas.write_str(hc - 1, hr, "[+]", 255);
-            canvas.write_str(hc + 3, hr - 1, &format!("+{pts}"), 255);
-        } else if let Some(gpos) = ground_land {
-            let (gc_land, gr_land) = project_iso(gpos, grid);
-            canvas.write_str(gc_land - 1, gr_land, "(o)", 215);
+        if let Some((hit_points, hit_position)) = target_hit {
+            let (hit_column, hit_row) = project_iso(hit_position, grid);
+            canvas.write_str(hit_column - 1, hit_row, "[+]", 255);
+            canvas.write_str(hit_column + 3, hit_row - 1, &format!("+{hit_points}"), 255);
+        } else if let Some(landing_position) = ground_landing {
+            let (landing_column, landing_row) = project_iso(landing_position, grid);
+            canvas.write_str(landing_column - 1, landing_row, "(o)", 215);
         }
     }
 }
 
-fn draw_flying_arrow(canvas: &mut MixedCanvas, state: &GameState) {
-    let grid = &state.config.grid;
-    let len = state.trail.len();
-    for (i, pt) in state.trail.iter().enumerate() {
-        let (fx, fy) = project_dot(*pt, grid);
-        let (sx, sy) = project_dot(Vec3::new(pt.x, pt.y, 0.0), grid);
-        let lum = (120 + (i * 125 / len.max(1))) as u8;
-        canvas.set_dot(fx, fy, lum);
-        canvas.set_dot(sx, sy, 75);
+fn draw_flying_arrow(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let grid = &game_state.config.grid;
+    let trail_length = game_state.trail.len();
+    for (trail_index, trail_point) in game_state.trail.iter().enumerate() {
+        let (flight_dot_x, flight_dot_y) = project_dot(*trail_point, grid);
+        let (shadow_dot_x, shadow_dot_y) =
+            project_dot(Vec3::new(trail_point.x, trail_point.y, 0.0), grid);
+        let trail_luminance = (120 + (trail_index * 125 / trail_length.max(1))) as u8;
+        canvas.set_dot(flight_dot_x, flight_dot_y, trail_luminance);
+        canvas.set_dot(shadow_dot_x, shadow_dot_y, 75);
     }
-    if let Some(arrow) = state.arrow {
-        let (ac, ar) = project_iso(arrow.pos, grid);
-        canvas.write_str(ac - 1, ar, "->", 255);
+    if let Some(active_arrow) = game_state.arrow {
+        let (arrow_column, arrow_row) = project_iso(active_arrow.pos, grid);
+        draw_color_halfblock_sprite(
+            canvas,
+            arrow_column - 5,
+            arrow_row - 1,
+            &sixel_sprites::HB_ARROW,
+        );
     }
 }
 
-fn draw_hud(canvas: &mut MixedCanvas, state: &GameState) {
-    let wind = wind_at(&state.config.wind, state.time);
-    let wind_glyph = if wind.1 > 0.3 {
+fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let current_wind = wind_at(&game_state.config.wind, game_state.time);
+    let wind_direction_glyph = if current_wind.1 > 0.3 {
         "<="
-    } else if wind.1 < -0.3 {
+    } else if current_wind.1 < -0.3 {
         "=>"
     } else {
         "=="
     };
-    let hit_tag = match state.last_hit {
+    let hit_status_label = match game_state.last_hit {
         Some(0) => "MISS!".to_string(),
-        Some(pts) => format!("HIT +{pts}!"),
+        Some(hit_points) => format!("HIT +{hit_points}!"),
         None => String::new(),
     };
-    let top_hud = format!(
+    let top_hud_text = format!(
         " SCORE:{:>3}  |  ARROWS:{}/{}  |  WIND:{} ({:+.1},{:+.1})  |  {}",
-        state.score,
-        state.arrows_left,
-        state.config.max_arrows,
-        wind_glyph,
-        wind.0,
-        wind.1,
-        hit_tag
+        game_state.score,
+        game_state.arrows_left,
+        game_state.config.max_arrows,
+        wind_direction_glyph,
+        current_wind.0,
+        current_wind.1,
+        hit_status_label
     );
-    canvas.write_str(0, 0, &top_hud, 245);
+    canvas.write_str(0, 0, &top_hud_text, 245);
 
-    let filled = (state.power * 12.0).round() as usize;
-    let bar: String = (0..12)
-        .map(|i| if i < filled { '#' } else { '-' })
+    let filled_power_segments = (game_state.power * 12.0).round() as usize;
+    let power_bar: String = (0..12)
+        .map(|segment_index| {
+            if segment_index < filled_power_segments {
+                '#'
+            } else {
+                '-'
+            }
+        })
         .collect();
-    let bot_hud = format!(
+    let bottom_hud_text = format!(
         " PWR:[{}] {:>3}% | AIM({:+.2},{:+.2}) | LClick/Space:Charge  Mouse/WASD:Aim  R:Reset  Q:Quit",
-        bar,
-        (state.power * 100.0).round() as u32,
-        state.yaw,
-        state.pitch
+        power_bar,
+        (game_state.power * 100.0).round() as u32,
+        game_state.yaw,
+        game_state.pitch
     );
-    canvas.write_str(0, canvas.height as i32 - 1, &bot_hud, 240);
+    canvas.write_str(0, canvas.height as i32 - 1, &bottom_hud_text, 240);
 
-    if state.round_over {
-        let banner = format!(
+    if game_state.round_over {
+        let round_over_banner = format!(
             " [ ROUND OVER | FINAL SCORE: {} | R:Retry  Q:Quit ] ",
-            state.score
+            game_state.score
         );
-        let bx = (canvas.width as i32 - banner.len() as i32).max(0) / 2;
-        canvas.write_str(bx, canvas.height as i32 / 2, &banner, 255);
+        let banner_column =
+            (canvas.width as i32 - round_over_banner.len() as i32).max(0) / 2;
+        canvas.write_str(banner_column, canvas.height as i32 / 2, &round_over_banner, 255);
     }
 }
 
-fn encode_mixed_ansi(canvas: &MixedCanvas, out: &mut String) {
-    const BIT_MAP: [(usize, usize, u8); 8] = [
+fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
+    const BRAILLE_DOT_BITS: [(usize, usize, u8); 8] = [
         (0, 0, 0x01),
         (0, 1, 0x02),
         (0, 2, 0x04),
@@ -453,57 +498,91 @@ fn encode_mixed_ansi(canvas: &MixedCanvas, out: &mut String) {
         (1, 3, 0x80),
     ];
 
-    out.push_str("\x1b[48;2;12;12;14m");
-    let mut last_lum: Option<u8> = None;
+    let mut last_foreground_color: Option<RgbColor> = None;
+    let mut last_background_color: RgbColor = TERMINAL_BACKGROUND_COLOR;
+    let _ = write!(
+        frame_output,
+        "\x1b[48;2;{};{};{}m",
+        TERMINAL_BACKGROUND_COLOR.0, TERMINAL_BACKGROUND_COLOR.1, TERMINAL_BACKGROUND_COLOR.2
+    );
 
-    for r in 0..canvas.height {
-        for c in 0..canvas.width {
-            let (ch, lum) = if let Some(ov) = canvas.ascii[r * canvas.width + c] {
-                ov
-            } else {
-                let mut mask = 0u8;
-                let mut max_lum = 0u8;
-                let base_x = c * 2;
-                let base_y = r * 4;
-                for &(dx, dy, bit) in &BIT_MAP {
-                    let l = canvas.dots[(base_y + dy) * canvas.dot_w + (base_x + dx)];
-                    if l > 0 {
-                        mask |= bit;
-                        if l > max_lum {
-                            max_lum = l;
+    for row in 0..canvas.height {
+        for column in 0..canvas.width {
+            let (character, foreground_color, background_color) =
+                if let Some((overlay_char, overlay_fg, overlay_bg)) =
+                    canvas.overlay_cells[row * canvas.width + column]
+                {
+                    (
+                        overlay_char,
+                        overlay_fg,
+                        overlay_bg.unwrap_or(TERMINAL_BACKGROUND_COLOR),
+                    )
+                } else {
+                    let mut braille_mask = 0u8;
+                    let mut brightest_dot_luminance = 0u8;
+                    let base_dot_x = column * 2;
+                    let base_dot_y = row * 4;
+                    for &(dot_offset_x, dot_offset_y, bit_flag) in &BRAILLE_DOT_BITS {
+                        let dot_luminance = canvas.braille_dot_luminances
+                            [(base_dot_y + dot_offset_y) * canvas.dot_width
+                                + (base_dot_x + dot_offset_x)];
+                        if dot_luminance > 0 {
+                            braille_mask |= bit_flag;
+                            if dot_luminance > brightest_dot_luminance {
+                                brightest_dot_luminance = dot_luminance;
+                            }
                         }
                     }
-                }
-                if mask == 0 {
-                    (' ', 0)
-                } else {
-                    (char::from_u32(0x2800 + mask as u32).unwrap_or(' '), max_lum)
-                }
-            };
+                    if braille_mask == 0 {
+                        (' ', (0, 0, 0), TERMINAL_BACKGROUND_COLOR)
+                    } else {
+                        (
+                            char::from_u32(0x2800 + braille_mask as u32).unwrap_or(' '),
+                            (
+                                brightest_dot_luminance,
+                                brightest_dot_luminance,
+                                brightest_dot_luminance,
+                            ),
+                            TERMINAL_BACKGROUND_COLOR,
+                        )
+                    }
+                };
 
-            if ch != ' ' && last_lum != Some(lum) {
-                let _ = write!(out, "\x1b[38;2;{lum};{lum};{lum}m");
-                last_lum = Some(lum);
+            if last_background_color != background_color {
+                let _ = write!(
+                    frame_output,
+                    "\x1b[48;2;{};{};{}m",
+                    background_color.0, background_color.1, background_color.2
+                );
+                last_background_color = background_color;
             }
-            out.push(ch);
+            if character != ' ' && last_foreground_color != Some(foreground_color) {
+                let _ = write!(
+                    frame_output,
+                    "\x1b[38;2;{};{};{}m",
+                    foreground_color.0, foreground_color.1, foreground_color.2
+                );
+                last_foreground_color = Some(foreground_color);
+            }
+            frame_output.push(character);
         }
-        if r + 1 < canvas.height {
-            out.push_str("\r\n");
+        if row + 1 < canvas.height {
+            frame_output.push_str("\r\n");
         }
     }
-    out.push_str("\x1b[0m");
+    frame_output.push_str("\x1b[0m");
 }
 
-/// Renders the entire 2.5D mixed ASCII + Braille grayscale frame + HUD into `out` in one pass.
-pub fn render_frame(state: &GameState, out: &mut String) {
-    out.clear();
-    let grid = &state.config.grid;
+/// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD in one atomic frame.
+pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
+    frame_output.clear();
+    let grid = &game_state.config.grid;
     let mut canvas = MixedCanvas::new(grid.width, grid.height);
 
-    draw_background_and_ground(&mut canvas, state);
-    draw_target(&mut canvas, state);
-    draw_archer(&mut canvas, state);
-    draw_flying_arrow(&mut canvas, state);
-    draw_hud(&mut canvas, state);
-    encode_mixed_ansi(&canvas, out);
+    draw_background_and_ground(&mut canvas, game_state);
+    draw_target(&mut canvas, game_state);
+    draw_archer(&mut canvas, game_state);
+    draw_flying_arrow(&mut canvas, game_state);
+    draw_hud(&mut canvas, game_state);
+    encode_mixed_ansi(&canvas, frame_output);
 }

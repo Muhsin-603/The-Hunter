@@ -1,37 +1,38 @@
+use the_hunter::assets::render_frame;
 use the_hunter::engine::{
-    launch_velocity, project_iso, score_target_hit, wind_at, ArcherPose, GameState, GridConfig,
-    LevelConfig, TargetConfig, TargetRing, Vec3, WindConfig, WindPattern,
+    comic_shake, launch_velocity, project_iso, score_target_hit, wind_at, ArcherPose, GameState,
+    GridConfig, LevelConfig, TargetConfig, TargetRing, Vec3, WindConfig, WindPattern,
 };
 
 #[test]
 fn launch_velocity_scales_with_power_and_angles() {
-    let v_low = launch_velocity(0.0, 0.0, 0.25, 40.0);
-    let v_high = launch_velocity(0.0, 0.0, 1.0, 40.0);
-    assert!((v_low.x - 10.0).abs() < 1e-4);
-    assert!((v_high.x - 40.0).abs() < 1e-4);
-    assert!(v_high.y.abs() < 1e-4);
-    assert!(v_high.z.abs() < 1e-4);
+    let low_power_velocity = launch_velocity(0.0, 0.0, 0.25, 40.0);
+    let full_power_velocity = launch_velocity(0.0, 0.0, 1.0, 40.0);
+    assert!((low_power_velocity.x - 10.0).abs() < 1e-4);
+    assert!((full_power_velocity.x - 40.0).abs() < 1e-4);
+    assert!(full_power_velocity.y.abs() < 1e-4);
+    assert!(full_power_velocity.z.abs() < 1e-4);
 
-    let v_up = launch_velocity(0.0, std::f32::consts::FRAC_PI_4, 1.0, 20.0);
-    assert!((v_up.x - v_up.z).abs() < 1e-4);
-    assert!(v_up.z > 0.0);
+    let angled_up_velocity = launch_velocity(0.0, std::f32::consts::FRAC_PI_4, 1.0, 20.0);
+    assert!((angled_up_velocity.x - angled_up_velocity.z).abs() < 1e-4);
+    assert!(angled_up_velocity.z > 0.0);
 }
 
 #[test]
 fn shifting_wind_sine_and_gust_patterns() {
-    let sine_cfg = WindConfig {
+    let sine_wind_config = WindConfig {
         base_x: 0.0,
         base_y: 1.0,
         amplitude_x: 0.0,
         amplitude_y: 2.0,
         pattern: WindPattern::Sine { frequency: 1.0 },
     };
-    let w0 = wind_at(&sine_cfg, 0.0);
-    let w_peak = wind_at(&sine_cfg, std::f32::consts::FRAC_PI_2);
-    assert!((w0.1 - 1.0).abs() < 1e-4);
-    assert!((w_peak.1 - 3.0).abs() < 1e-4);
+    let wind_at_start = wind_at(&sine_wind_config, 0.0);
+    let wind_at_peak = wind_at(&sine_wind_config, std::f32::consts::FRAC_PI_2);
+    assert!((wind_at_start.1 - 1.0).abs() < 1e-4);
+    assert!((wind_at_peak.1 - 3.0).abs() < 1e-4);
 
-    let gust_cfg = WindConfig {
+    let gust_wind_config = WindConfig {
         base_x: 0.0,
         base_y: 0.5,
         amplitude_x: 0.0,
@@ -41,60 +42,60 @@ fn shifting_wind_sine_and_gust_patterns() {
             duty: 0.5,
         },
     };
-    let w_on = wind_at(&gust_cfg, 1.0);
-    let w_off = wind_at(&gust_cfg, 3.0);
-    assert!((w_on.1 - 3.5).abs() < 1e-4);
-    assert!((w_off.1 - 0.5).abs() < 1e-4);
+    let wind_during_gust = wind_at(&gust_wind_config, 1.0);
+    let wind_between_gusts = wind_at(&gust_wind_config, 3.0);
+    assert!((wind_during_gust.1 - 3.5).abs() < 1e-4);
+    assert!((wind_between_gusts.1 - 0.5).abs() < 1e-4);
 }
 
 #[test]
 fn gravity_and_wind_deflect_arrow_in_flight() {
-    let mut cfg = LevelConfig::level_1();
-    cfg.wind = WindConfig {
+    let mut level_config = LevelConfig::level_1();
+    level_config.wind = WindConfig {
         base_x: 0.0,
         base_y: 4.0,
         amplitude_x: 0.0,
         amplitude_y: 0.0,
         pattern: WindPattern::Sine { frequency: 1.0 },
     };
-    cfg.gravity = 9.8;
+    level_config.gravity = 9.8;
 
-    let mut game = GameState::new(cfg);
-    game.yaw = 0.0;
-    game.pitch = 0.2;
-    game.power = 0.8;
-    game.charging = true;
-    game.release_fire();
+    let mut game_state = GameState::new(level_config);
+    game_state.yaw = 0.0;
+    game_state.pitch = 0.2;
+    game_state.power = 0.8;
+    game_state.charging = true;
+    game_state.release_fire();
 
-    let start_pos = game.arrow.as_ref().unwrap().pos;
+    let starting_position = game_state.arrow.as_ref().unwrap().pos;
     for _ in 0..10 {
-        game.tick(0.05);
+        game_state.tick(0.05);
     }
-    let arrow = game.arrow.as_ref().unwrap();
-    assert!(arrow.pos.x > start_pos.x);
-    assert!(arrow.pos.y > start_pos.y); // pushed by +y wind
-    assert!(arrow.vel.z < launch_velocity(0.0, 0.2, 0.8, 30.0).z); // pulled down by gravity
+    let active_arrow = game_state.arrow.as_ref().unwrap();
+    assert!(active_arrow.pos.x > starting_position.x);
+    assert!(active_arrow.pos.y > starting_position.y); // pushed by +y wind
+    assert!(active_arrow.vel.z < launch_velocity(0.0, 0.2, 0.8, 30.0).z); // pulled down by gravity
 }
 
 #[test]
 fn isometric_projection_places_downrange_right_and_down_and_height_up() {
-    let grid = GridConfig {
+    let grid_config = GridConfig {
         width: 80,
         height: 24,
     };
-    let origin = project_iso(Vec3::new(0.0, 0.0, 0.0), &grid);
-    let downrange = project_iso(Vec3::new(10.0, 0.0, 0.0), &grid);
-    let high = project_iso(Vec3::new(0.0, 0.0, 3.0), &grid);
+    let origin_point = project_iso(Vec3::new(0.0, 0.0, 0.0), &grid_config);
+    let downrange_point = project_iso(Vec3::new(10.0, 0.0, 0.0), &grid_config);
+    let elevated_point = project_iso(Vec3::new(0.0, 0.0, 3.0), &grid_config);
 
-    assert!(downrange.0 > origin.0);
-    assert!(downrange.1 > origin.1);
-    assert_eq!(high.0, origin.0);
-    assert!(high.1 < origin.1);
+    assert!(downrange_point.0 > origin_point.0);
+    assert!(downrange_point.1 > origin_point.1);
+    assert_eq!(elevated_point.0, origin_point.0);
+    assert!(elevated_point.1 < origin_point.1);
 }
 
 #[test]
 fn concentric_ring_scoring_awards_bullseye_inner_outer_and_miss() {
-    let target = TargetConfig {
+    let target_config = TargetConfig {
         pos: Vec3::new(16.0, 0.0, 1.5),
         rings: [
             TargetRing {
@@ -116,7 +117,7 @@ fn concentric_ring_scoring_awards_bullseye_inner_outer_and_miss() {
         score_target_hit(
             Vec3::new(15.0, 0.0, 1.5),
             Vec3::new(17.0, 0.0, 1.5),
-            &target
+            &target_config
         ),
         Some(10)
     );
@@ -124,7 +125,7 @@ fn concentric_ring_scoring_awards_bullseye_inner_outer_and_miss() {
         score_target_hit(
             Vec3::new(15.0, 0.6, 1.5),
             Vec3::new(17.0, 0.6, 1.5),
-            &target
+            &target_config
         ),
         Some(5)
     );
@@ -132,7 +133,7 @@ fn concentric_ring_scoring_awards_bullseye_inner_outer_and_miss() {
         score_target_hit(
             Vec3::new(15.0, 1.2, 1.5),
             Vec3::new(17.0, 1.2, 1.5),
-            &target
+            &target_config
         ),
         Some(2)
     );
@@ -140,7 +141,7 @@ fn concentric_ring_scoring_awards_bullseye_inner_outer_and_miss() {
         score_target_hit(
             Vec3::new(15.0, 2.0, 1.5),
             Vec3::new(17.0, 2.0, 1.5),
-            &target
+            &target_config
         ),
         None
     );
@@ -148,68 +149,107 @@ fn concentric_ring_scoring_awards_bullseye_inner_outer_and_miss() {
 
 #[test]
 fn limited_arrows_decrements_and_ends_round() {
-    let mut cfg = LevelConfig::level_1();
-    cfg.max_arrows = 2;
-    let mut game = GameState::new(cfg);
+    let mut level_config = LevelConfig::level_1();
+    level_config.max_arrows = 2;
+    let mut game_state = GameState::new(level_config);
 
-    assert_eq!(game.arrows_left, 2);
-    assert!(!game.round_over);
+    assert_eq!(game_state.arrows_left, 2);
+    assert!(!game_state.round_over);
 
-    game.start_charge();
-    game.tick(0.2);
-    game.release_fire();
-    assert_eq!(game.arrows_left, 1);
+    game_state.start_charge();
+    game_state.tick(0.2);
+    game_state.release_fire();
+    assert_eq!(game_state.arrows_left, 1);
 
     // Let arrow finish flight
     for _ in 0..200 {
-        game.tick(0.05);
+        game_state.tick(0.05);
     }
-    assert!(!game.round_over);
+    assert!(!game_state.round_over);
 
-    game.start_charge();
-    game.tick(0.2);
-    game.release_fire();
-    assert_eq!(game.arrows_left, 0);
+    game_state.start_charge();
+    game_state.tick(0.2);
+    game_state.release_fire();
+    assert_eq!(game_state.arrows_left, 0);
 
     for _ in 0..200 {
-        game.tick(0.05);
+        game_state.tick(0.05);
     }
-    assert!(game.round_over);
+    assert!(game_state.round_over);
 }
 
 #[test]
 fn archer_pose_transitions_idle_charging_and_release() {
-    let mut game = GameState::new(LevelConfig::level_1());
-    assert_eq!(game.archer_pose(), ArcherPose::Idle);
+    let mut game_state = GameState::new(LevelConfig::level_1());
+    assert_eq!(game_state.archer_pose(), ArcherPose::Idle);
 
-    game.start_charge();
-    assert_eq!(game.archer_pose(), ArcherPose::Charging(0));
-    game.tick(0.5);
-    assert_eq!(game.archer_pose(), ArcherPose::Charging(1));
-    game.tick(0.5);
-    assert_eq!(game.archer_pose(), ArcherPose::Charging(2));
+    game_state.start_charge();
+    assert_eq!(game_state.archer_pose(), ArcherPose::Charging(0));
+    game_state.tick(0.5);
+    assert_eq!(game_state.archer_pose(), ArcherPose::Charging(1));
+    game_state.tick(0.5);
+    assert_eq!(game_state.archer_pose(), ArcherPose::Charging(2));
 
-    game.release_fire();
-    assert_eq!(game.archer_pose(), ArcherPose::Release);
-    game.tick(0.35);
-    assert_eq!(game.archer_pose(), ArcherPose::Idle);
+    game_state.release_fire();
+    assert_eq!(game_state.archer_pose(), ArcherPose::Release);
+    game_state.tick(0.35);
+    assert_eq!(game_state.archer_pose(), ArcherPose::Idle);
 }
 
 #[test]
 fn cursor_aim_at_target_center_predicts_target_hit() {
-    let mut cfg = LevelConfig::level_1();
-    cfg.wind = WindConfig {
+    let mut level_config = LevelConfig::level_1();
+    level_config.wind = WindConfig {
         base_x: 0.0,
         base_y: 0.0,
         amplitude_x: 0.0,
         amplitude_y: 0.0,
         pattern: WindPattern::Sine { frequency: 1.0 },
     };
-    let mut game = GameState::new(cfg);
-    let (tc, tr) = project_iso(cfg.target.pos, &cfg.grid);
-    game.aim_from_cursor(tc as u16, tr as u16);
+    let mut game_state = GameState::new(level_config);
+    let (target_column, target_row) = project_iso(level_config.target.pos, &level_config.grid);
+    game_state.aim_from_cursor(target_column as u16, target_row as u16);
 
-    assert!(game.yaw.abs() < 0.05);
-    let (_, hit, _) = game.preview_trajectory_with_hit(40);
-    assert!(hit.is_some());
+    assert!(game_state.yaw.abs() < 0.05);
+    let (_, predicted_target_hit, _) = game_state.preview_trajectory_with_hit(40);
+    assert!(predicted_target_hit.is_some());
+}
+
+#[test]
+fn comic_shake_is_bounded_and_triggers_occasionally() {
+    let mut trigger_count = 0;
+    for tick_index in 0..200 {
+        let (column_offset, row_offset) = comic_shake(tick_index as f32 * 0.08);
+        assert!((-1..=1).contains(&column_offset));
+        assert!((-1..=1).contains(&row_offset));
+        if column_offset != 0 || row_offset != 0 {
+            trigger_count += 1;
+        }
+    }
+    assert!(trigger_count > 0 && trigger_count < 100);
+}
+
+#[test]
+fn rendered_frame_excludes_sixel_sequences_and_matches_grid_height() {
+    let level_config = LevelConfig::level_1();
+    let game_state = GameState::new(level_config);
+    let mut frame_output = String::new();
+
+    render_frame(&game_state, &mut frame_output);
+
+    assert!(
+        !frame_output.contains("\x1bP"),
+        "frame output must not contain Sixel DCS escape sequences"
+    );
+    assert!(
+        !frame_output.contains("\x1b[?2026"),
+        "frame output must not contain synchronized-update escape sequences"
+    );
+    assert!(
+        frame_output.ends_with("\x1b[0m"),
+        "frame output must reset terminal attributes at the end"
+    );
+
+    let line_count = frame_output.split("\r\n").count();
+    assert_eq!(line_count, level_config.grid.height);
 }

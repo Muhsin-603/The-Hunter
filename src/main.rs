@@ -32,44 +32,44 @@ impl Drop for TerminalGuard {
 }
 
 fn main() -> io::Result<()> {
-    let _guard = TerminalGuard::enter()?;
-    let config = LevelConfig::level_1();
-    let mut state = GameState::new(config);
-    let mut frame_buf = String::with_capacity(config.grid.width * config.grid.height * 24);
-    let mut stdout = io::stdout();
+    let _terminal_guard = TerminalGuard::enter()?;
+    let level_config = LevelConfig::level_1();
+    let mut game_state = GameState::new(level_config);
+    let mut frame_buffer = String::with_capacity(32768);
+    let mut standard_output = io::stdout();
 
-    let tick_dur = Duration::from_millis(33);
-    let mut last_tick = Instant::now();
+    let target_frame_duration = Duration::from_millis(33);
+    let mut previous_tick_time = Instant::now();
 
     loop {
         while poll(Duration::ZERO)? {
             match read()? {
-                Event::Mouse(m) => match m.kind {
+                Event::Mouse(mouse_event) => match mouse_event.kind {
                     MouseEventKind::Moved | MouseEventKind::Drag(MouseButton::Left) => {
-                        state.aim_from_cursor(m.column, m.row);
+                        game_state.aim_from_cursor(mouse_event.column, mouse_event.row);
                     }
-                    MouseEventKind::Down(MouseButton::Left) => state.start_charge(),
-                    MouseEventKind::Up(MouseButton::Left) => state.release_fire(),
+                    MouseEventKind::Down(MouseButton::Left) => game_state.start_charge(),
+                    MouseEventKind::Up(MouseButton::Left) => game_state.release_fire(),
                     _ => {}
                 },
-                Event::Key(k) => match (k.code, k.kind) {
+                Event::Key(key_event) => match (key_event.code, key_event.kind) {
                     (KeyCode::Char('q' | 'Q') | KeyCode::Esc, KeyEventKind::Press) => {
                         return Ok(())
                     }
-                    (KeyCode::Char('r' | 'R'), KeyEventKind::Press) => state.reset(),
-                    (KeyCode::Char(' '), KeyEventKind::Press) => state.start_charge(),
-                    (KeyCode::Char(' '), KeyEventKind::Release) => state.release_fire(),
+                    (KeyCode::Char('r' | 'R'), KeyEventKind::Press) => game_state.reset(),
+                    (KeyCode::Char(' '), KeyEventKind::Press) => game_state.start_charge(),
+                    (KeyCode::Char(' '), KeyEventKind::Release) => game_state.release_fire(),
                     (KeyCode::Char('w' | 'W'), KeyEventKind::Press | KeyEventKind::Repeat) => {
-                        state.aim_delta(0.0, 0.04)
+                        game_state.aim_delta(0.0, 0.04)
                     }
                     (KeyCode::Char('s' | 'S'), KeyEventKind::Press | KeyEventKind::Repeat) => {
-                        state.aim_delta(0.0, -0.04)
+                        game_state.aim_delta(0.0, -0.04)
                     }
                     (KeyCode::Char('a' | 'A'), KeyEventKind::Press | KeyEventKind::Repeat) => {
-                        state.aim_delta(0.05, 0.0)
+                        game_state.aim_delta(0.05, 0.0)
                     }
                     (KeyCode::Char('d' | 'D'), KeyEventKind::Press | KeyEventKind::Repeat) => {
-                        state.aim_delta(-0.05, 0.0)
+                        game_state.aim_delta(-0.05, 0.0)
                     }
                     _ => {}
                 },
@@ -77,19 +77,19 @@ fn main() -> io::Result<()> {
             }
         }
 
-        let now = Instant::now();
-        let dt = (now - last_tick).as_secs_f32().min(0.1);
-        last_tick = now;
-        state.tick(dt);
+        let current_time = Instant::now();
+        let delta_seconds = (current_time - previous_tick_time).as_secs_f32().min(0.1);
+        previous_tick_time = current_time;
+        game_state.tick(delta_seconds);
 
-        render_frame(&state, &mut frame_buf);
-        execute!(stdout, MoveTo(0, 0))?;
-        stdout.write_all(frame_buf.as_bytes())?;
-        stdout.flush()?;
+        render_frame(&game_state, &mut frame_buffer);
+        execute!(standard_output, MoveTo(0, 0))?;
+        standard_output.write_all(frame_buffer.as_bytes())?;
+        standard_output.flush()?;
 
-        let elapsed = last_tick.elapsed();
-        if elapsed < tick_dur {
-            std::thread::sleep(tick_dur - elapsed);
+        let frame_elapsed_duration = previous_tick_time.elapsed();
+        if frame_elapsed_duration < target_frame_duration {
+            std::thread::sleep(target_frame_duration - frame_elapsed_duration);
         }
     }
 }

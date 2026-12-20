@@ -165,44 +165,50 @@ impl GameState {
         if self.recoil_timer > 0.0 {
             ArcherPose::Release
         } else if self.charging {
-            let stage = if self.power < 0.4 {
+            let draw_stage = if self.power < 0.4 {
                 0
             } else if self.power < 0.75 {
                 1
             } else {
                 2
             };
-            ArcherPose::Charging(stage)
+            ArcherPose::Charging(draw_stage)
         } else {
             ArcherPose::Idle
         }
     }
 
-    pub fn aim_delta(&mut self, dyaw: f32, dpitch: f32) {
-        self.yaw = (self.yaw + dyaw).clamp(-0.65, 0.65);
-        self.pitch = (self.pitch + dpitch).clamp(-0.2, 0.75);
+    pub fn aim_delta(&mut self, yaw_delta: f32, pitch_delta: f32) {
+        self.yaw = (self.yaw + yaw_delta).clamp(-0.65, 0.65);
+        self.pitch = (self.pitch + pitch_delta).clamp(-0.2, 0.75);
     }
 
-    /// Maps mouse cursor `(col, row)` directly onto the target plane `(x = target.pos.x, y, z)`.
-    pub fn aim_from_cursor(&mut self, col: u16, row: u16) {
-        let sx = self.config.grid.width as f32 / 120.0;
-        let sy = self.config.grid.height as f32 / 30.0;
-        let scale = sx.min(sy).max(0.01);
-        let origin_col = self.config.grid.width as f32 * 0.16;
+    /// Maps mouse cursor `(cursor_column, cursor_row)` directly onto the target plane.
+    pub fn aim_from_cursor(&mut self, cursor_column: u16, cursor_row: u16) {
+        let width_scale = self.config.grid.width as f32 / 120.0;
+        let height_scale = self.config.grid.height as f32 / 30.0;
+        let projection_scale = width_scale.min(height_scale).max(0.01);
+        let origin_column = self.config.grid.width as f32 * 0.16;
         let origin_row = self.config.grid.height as f32 * 0.56;
 
-        let tx = self.config.target.pos.x;
-        let y = tx - (col as f32 - origin_col) / (5.0 * scale);
-        let z = (origin_row + (tx + y) * 0.45 * scale - row as f32) / (2.5 * scale);
+        let target_downrange_x = self.config.target.pos.x;
+        let aim_lateral_y =
+            target_downrange_x - (cursor_column as f32 - origin_column) / (5.0 * projection_scale);
+        let aim_height_z = (origin_row
+            + (target_downrange_x + aim_lateral_y) * 0.45 * projection_scale
+            - cursor_row as f32)
+            / (2.5 * projection_scale);
 
-        let dx = (tx - self.config.archer_pos.x).max(0.1);
-        let dy = y - self.config.archer_pos.y;
-        let dz = z - self.config.archer_pos.z;
-        let dist_xy = (dx * dx + dy * dy).sqrt();
+        let downrange_distance = (target_downrange_x - self.config.archer_pos.x).max(0.1);
+        let lateral_distance = aim_lateral_y - self.config.archer_pos.y;
+        let vertical_distance = aim_height_z - self.config.archer_pos.z;
+        let ground_distance = (downrange_distance * downrange_distance
+            + lateral_distance * lateral_distance)
+            .sqrt();
 
-        self.yaw = dy.atan2(dx).clamp(-0.65, 0.65);
+        self.yaw = lateral_distance.atan2(downrange_distance).clamp(-0.65, 0.65);
         // Add slight gravity lead (+0.11 rad) so ~75% power arcs naturally onto the cursor
-        self.pitch = (dz.atan2(dist_xy) + 0.11).clamp(-0.2, 0.75);
+        self.pitch = (vertical_distance.atan2(ground_distance) + 0.11).clamp(-0.2, 0.75);
     }
 
     pub fn start_charge(&mut self) {
@@ -219,49 +225,53 @@ impl GameState {
             self.arrows_left -= 1;
             self.last_hit = None;
             self.trail.clear();
-            let vel = launch_velocity(self.yaw, self.pitch, self.power, self.config.max_speed);
+            let initial_velocity =
+                launch_velocity(self.yaw, self.pitch, self.power, self.config.max_speed);
             self.arrow = Some(Arrow {
                 pos: self.config.archer_pos,
-                vel,
+                vel: initial_velocity,
             });
             self.power = 0.0;
         }
     }
 
-    pub fn tick(&mut self, dt: f32) {
-        self.time += dt;
+    pub fn tick(&mut self, delta_seconds: f32) {
+        self.time += delta_seconds;
         if self.recoil_timer > 0.0 {
-            self.recoil_timer = (self.recoil_timer - dt).max(0.0);
+            self.recoil_timer = (self.recoil_timer - delta_seconds).max(0.0);
         }
         if self.charging {
-            self.power = (self.power + self.config.charge_rate * dt).min(1.0);
+            self.power = (self.power + self.config.charge_rate * delta_seconds).min(1.0);
         }
-        if let Some(mut arrow) = self.arrow {
-            let prev = arrow.pos;
-            let wind = wind_at(&self.config.wind, self.time);
-            step_arrow(&mut arrow, wind, self.config.gravity, dt);
+        if let Some(mut active_arrow) = self.arrow {
+            let previous_position = active_arrow.pos;
+            let current_wind = wind_at(&self.config.wind, self.time);
+            step_arrow(&mut active_arrow, current_wind, self.config.gravity, delta_seconds);
             if self.trail.len() >= 24 {
                 self.trail.remove(0);
             }
-            self.trail.push(arrow.pos);
+            self.trail.push(active_arrow.pos);
 
-            if let Some((pts, hit_pos)) = score_target_hit_pos(prev, arrow.pos, &self.config.target)
+            if let Some((hit_points, hit_position)) =
+                score_target_hit_pos(previous_position, active_arrow.pos, &self.config.target)
             {
-                self.score += pts;
-                self.last_hit = Some(pts);
-                self.stuck_arrows.push(hit_pos);
+                self.score += hit_points;
+                self.last_hit = Some(hit_points);
+                self.stuck_arrows.push(hit_position);
                 self.arrow = None;
                 if self.arrows_left == 0 {
                     self.round_over = true;
                 }
-            } else if arrow.pos.z <= 0.0 || arrow.pos.x > self.config.target.pos.x + 4.0 {
+            } else if active_arrow.pos.z <= 0.0
+                || active_arrow.pos.x > self.config.target.pos.x + 4.0
+            {
                 self.last_hit = Some(0);
                 self.arrow = None;
                 if self.arrows_left == 0 {
                     self.round_over = true;
                 }
             } else {
-                self.arrow = Some(arrow);
+                self.arrow = Some(active_arrow);
             }
         }
     }
@@ -269,41 +279,49 @@ impl GameState {
     /// Generates predicted ballistic arc, optional target-ring hit `(points, pos)`, and ground landing `pos`.
     pub fn preview_trajectory_with_hit(
         &self,
-        steps: usize,
+        step_count: usize,
     ) -> (Vec<Vec3>, Option<(u32, Vec3)>, Option<Vec3>) {
         let preview_power = if self.charging { self.power } else { 0.75 };
-        let mut arrow = Arrow {
+        let mut simulated_arrow = Arrow {
             pos: self.config.archer_pos,
             vel: launch_velocity(self.yaw, self.pitch, preview_power, self.config.max_speed),
         };
-        let wind = wind_at(&self.config.wind, self.time);
-        let dt = 0.035;
-        let mut pts = Vec::with_capacity(steps);
-        for _ in 0..steps {
-            let prev = arrow.pos;
-            step_arrow(&mut arrow, wind, self.config.gravity, dt);
-            if let Some((points, hit_pos)) =
-                score_target_hit_pos(prev, arrow.pos, &self.config.target)
-            {
-                pts.push(hit_pos);
-                return (pts, Some((points, hit_pos)), None);
+        let current_wind = wind_at(&self.config.wind, self.time);
+        let simulation_step_seconds = 0.035;
+        let mut arc_points = Vec::with_capacity(step_count);
+        for _ in 0..step_count {
+            let previous_position = simulated_arrow.pos;
+            step_arrow(
+                &mut simulated_arrow,
+                current_wind,
+                self.config.gravity,
+                simulation_step_seconds,
+            );
+            if let Some((hit_points, hit_position)) = score_target_hit_pos(
+                previous_position,
+                simulated_arrow.pos,
+                &self.config.target,
+            ) {
+                arc_points.push(hit_position);
+                return (arc_points, Some((hit_points, hit_position)), None);
             }
-            if arrow.pos.z <= 0.0 {
-                let ground_pos = Vec3::new(arrow.pos.x, arrow.pos.y, 0.0);
-                pts.push(ground_pos);
-                return (pts, None, Some(ground_pos));
+            if simulated_arrow.pos.z <= 0.0 {
+                let ground_landing_position =
+                    Vec3::new(simulated_arrow.pos.x, simulated_arrow.pos.y, 0.0);
+                arc_points.push(ground_landing_position);
+                return (arc_points, None, Some(ground_landing_position));
             }
-            if arrow.pos.x > self.config.target.pos.x + 2.0 {
+            if simulated_arrow.pos.x > self.config.target.pos.x + 2.0 {
                 break;
             }
-            pts.push(arrow.pos);
+            arc_points.push(simulated_arrow.pos);
         }
-        (pts, None, None)
+        (arc_points, None, None)
     }
 
     /// Generates predicted ballistic arc points from the bow using current aim and power (or 0.75 nominal).
-    pub fn preview_trajectory(&self, steps: usize) -> Vec<Vec3> {
-        self.preview_trajectory_with_hit(steps).0
+    pub fn preview_trajectory(&self, step_count: usize) -> Vec<Vec3> {
+        self.preview_trajectory_with_hit(step_count).0
     }
 
     pub fn reset(&mut self) {
@@ -311,22 +329,25 @@ impl GameState {
     }
 }
 
-/// Evaluates shifting wind `(wx, wy)` at `time` seconds.
-pub fn wind_at(cfg: &WindConfig, time: f32) -> (f32, f32) {
-    match cfg.pattern {
+/// Evaluates shifting wind `(wind_x, wind_y)` at `elapsed_seconds`.
+pub fn wind_at(wind_config: &WindConfig, elapsed_seconds: f32) -> (f32, f32) {
+    match wind_config.pattern {
         WindPattern::Sine { frequency } => {
-            let phase = time * frequency;
+            let wave_phase = elapsed_seconds * frequency;
             (
-                cfg.base_x + cfg.amplitude_x * phase.cos(),
-                cfg.base_y + cfg.amplitude_y * phase.sin(),
+                wind_config.base_x + wind_config.amplitude_x * wave_phase.cos(),
+                wind_config.base_y + wind_config.amplitude_y * wave_phase.sin(),
             )
         }
         WindPattern::Gust { period, duty } => {
-            let active = period > 0.0 && (time % period) < (period * duty);
-            if active {
-                (cfg.base_x + cfg.amplitude_x, cfg.base_y + cfg.amplitude_y)
+            let gust_is_active = period > 0.0 && (elapsed_seconds % period) < (period * duty);
+            if gust_is_active {
+                (
+                    wind_config.base_x + wind_config.amplitude_x,
+                    wind_config.base_y + wind_config.amplitude_y,
+                )
             } else {
-                (cfg.base_x, cfg.base_y)
+                (wind_config.base_x, wind_config.base_y)
             }
         }
     }
@@ -334,68 +355,118 @@ pub fn wind_at(cfg: &WindConfig, time: f32) -> (f32, f32) {
 
 /// Computes initial arrow velocity from aim angles and normalized draw power.
 pub fn launch_velocity(yaw: f32, pitch: f32, power: f32, max_speed: f32) -> Vec3 {
-    let speed = power.clamp(0.05, 1.0) * max_speed;
-    let cos_p = pitch.cos();
+    let launch_speed = power.clamp(0.05, 1.0) * max_speed;
+    let pitch_cosine = pitch.cos();
     Vec3::new(
-        speed * cos_p * yaw.cos(),
-        speed * cos_p * yaw.sin(),
-        speed * pitch.sin(),
+        launch_speed * pitch_cosine * yaw.cos(),
+        launch_speed * pitch_cosine * yaw.sin(),
+        launch_speed * pitch.sin(),
     )
 }
 
-/// Advances arrow by `dt` under wind acceleration and gravity.
-pub fn step_arrow(arrow: &mut Arrow, wind: (f32, f32), gravity: f32, dt: f32) {
-    arrow.vel.x += wind.0 * dt;
-    arrow.vel.y += wind.1 * dt;
-    arrow.vel.z -= gravity * dt;
-    arrow.pos.x += arrow.vel.x * dt;
-    arrow.pos.y += arrow.vel.y * dt;
-    arrow.pos.z += arrow.vel.z * dt;
+/// Advances arrow by `delta_seconds` under wind acceleration and gravity.
+pub fn step_arrow(
+    arrow: &mut Arrow,
+    wind_force: (f32, f32),
+    gravity: f32,
+    delta_seconds: f32,
+) {
+    arrow.vel.x += wind_force.0 * delta_seconds;
+    arrow.vel.y += wind_force.1 * delta_seconds;
+    arrow.vel.z -= gravity * delta_seconds;
+    arrow.pos.x += arrow.vel.x * delta_seconds;
+    arrow.pos.y += arrow.vel.y * delta_seconds;
+    arrow.pos.z += arrow.vel.z * delta_seconds;
 }
 
-/// Angled 3/4 isometric 2.5D projection into floating-point terminal `(col, row)`.
-pub fn project_iso_f(pos: Vec3, grid: &GridConfig) -> (f32, f32) {
-    let sx = grid.width as f32 / 120.0;
-    let sy = grid.height as f32 / 30.0;
-    let scale = sx.min(sy);
-    let origin_col = grid.width as f32 * 0.16;
+/// Angled 3/4 isometric 2.5D projection into floating-point terminal `(column, row)`.
+pub fn project_iso_f(world_position: Vec3, grid: &GridConfig) -> (f32, f32) {
+    let width_scale = grid.width as f32 / 120.0;
+    let height_scale = grid.height as f32 / 30.0;
+    let projection_scale = width_scale.min(height_scale);
+    let origin_column = grid.width as f32 * 0.16;
     let origin_row = grid.height as f32 * 0.56;
 
-    let col = origin_col + (pos.x - pos.y) * 5.0 * scale;
-    let row = origin_row + (pos.x + pos.y) * 0.45 * scale - pos.z * 2.5 * scale;
-    (col, row)
+    let projected_column =
+        origin_column + (world_position.x - world_position.y) * 5.0 * projection_scale;
+    let projected_row = origin_row
+        + (world_position.x + world_position.y) * 0.45 * projection_scale
+        - world_position.z * 2.5 * projection_scale;
+    (projected_column, projected_row)
 }
 
-/// Angled 3/4 isometric 2.5D projection into terminal `(col, row)` with 2:1 cell aspect compensation.
-pub fn project_iso(pos: Vec3, grid: &GridConfig) -> (i32, i32) {
-    let (col, row) = project_iso_f(pos, grid);
-    (col.round() as i32, row.round() as i32)
+/// Angled 3/4 isometric 2.5D projection into terminal `(column, row)` with 2:1 cell aspect compensation.
+pub fn project_iso(world_position: Vec3, grid: &GridConfig) -> (i32, i32) {
+    let (projected_column, projected_row) = project_iso_f(world_position, grid);
+    (projected_column.round() as i32, projected_row.round() as i32)
 }
 
-/// Checks if an arrow segment `[prev, curr]` crosses the target plane, returning `(points, hit_pos)`.
-pub fn score_target_hit_pos(prev: Vec3, curr: Vec3, target: &TargetConfig) -> Option<(u32, Vec3)> {
-    let tx = target.pos.x;
-    if prev.x > tx || curr.x < tx {
+/// Checks if an arrow segment `[previous_position, current_position]` crosses the target plane,
+/// returning `(points, hit_position)`.
+pub fn score_target_hit_pos(
+    previous_position: Vec3,
+    current_position: Vec3,
+    target: &TargetConfig,
+) -> Option<(u32, Vec3)> {
+    let target_plane_x = target.pos.x;
+    if previous_position.x > target_plane_x || current_position.x < target_plane_x {
         return None;
     }
-    let dx = curr.x - prev.x;
-    let t = if dx.abs() < 1e-6 {
+    let segment_delta_x = current_position.x - previous_position.x;
+    let interpolation_factor = if segment_delta_x.abs() < 1e-6 {
         0.0
     } else {
-        ((tx - prev.x) / dx).clamp(0.0, 1.0)
+        ((target_plane_x - previous_position.x) / segment_delta_x).clamp(0.0, 1.0)
     };
-    let hit_y = prev.y + (curr.y - prev.y) * t;
-    let hit_z = prev.z + (curr.z - prev.z) * t;
-    let dist = ((hit_y - target.pos.y).powi(2) + (hit_z - target.pos.z).powi(2)).sqrt();
+    let hit_lateral_y =
+        previous_position.y + (current_position.y - previous_position.y) * interpolation_factor;
+    let hit_height_z =
+        previous_position.z + (current_position.z - previous_position.z) * interpolation_factor;
+    let distance_from_center = ((hit_lateral_y - target.pos.y).powi(2)
+        + (hit_height_z - target.pos.z).powi(2))
+    .sqrt();
 
     target
         .rings
         .iter()
-        .find(|ring| dist <= ring.radius)
-        .map(|ring| (ring.points, Vec3::new(tx, hit_y, hit_z)))
+        .find(|target_ring| distance_from_center <= target_ring.radius)
+        .map(|target_ring| {
+            (
+                target_ring.points,
+                Vec3::new(target_plane_x, hit_lateral_y, hit_height_z),
+            )
+        })
 }
 
-/// Checks if an arrow segment `[prev, curr]` crosses the target plane and scores concentric rings.
-pub fn score_target_hit(prev: Vec3, curr: Vec3, target: &TargetConfig) -> Option<u32> {
-    score_target_hit_pos(prev, curr, target).map(|(pts, _)| pts)
+/// Checks if an arrow segment crosses the target plane and scores concentric rings.
+pub fn score_target_hit(
+    previous_position: Vec3,
+    current_position: Vec3,
+    target: &TargetConfig,
+) -> Option<u32> {
+    score_target_hit_pos(previous_position, current_position, target)
+        .map(|(hit_points, _)| hit_points)
+}
+
+/// Returns a brief comic-style `(column_offset, row_offset)` micro-shake at pseudo-random intervals.
+pub fn comic_shake(elapsed_seconds: f32) -> (i32, i32) {
+    let shake_tick = (elapsed_seconds.max(0.0) / 0.08).floor() as u32;
+    let burst_index = shake_tick / 3; // ~0.24s burst window
+    let mut hash_value = burst_index
+        .wrapping_mul(747796405)
+        .wrapping_add(2891336453);
+    hash_value = ((hash_value >> ((hash_value >> 28).wrapping_add(4))) ^ hash_value)
+        .wrapping_mul(277803737);
+    hash_value ^= hash_value >> 22;
+    if (hash_value % 11) != 0 {
+        return (0, 0);
+    }
+    let burst_step = shake_tick % 3;
+    let column_offset = match (hash_value >> 4) % 3 {
+        0 => -1,
+        1 => 1,
+        _ => 0,
+    };
+    let row_offset = if burst_step == 1 { -1 } else { 0 };
+    (column_offset, row_offset)
 }
