@@ -289,3 +289,34 @@ fn wasm_exports_drive_game_loop_and_render_valid_utf8() {
     wasm_reset();
     assert_eq!(wasm_is_round_over(), 0);
 }
+
+#[test]
+fn native_and_wasm_renderers_produce_identical_frames_with_arrow() {
+    let level_config = LevelConfig::level_1();
+    let mut native_game_state = GameState::new(level_config);
+    native_game_state.aim_from_cursor(95, 18);
+    native_game_state.start_charge();
+    native_game_state.power = 0.75;
+    native_game_state.release_fire();
+    native_game_state.tick(0.05);
+
+    let mut native_frame_output = String::new();
+    render_frame(&native_game_state, &mut native_frame_output);
+
+    wasm_init();
+    wasm_pointer_move(95, 18);
+    wasm_pointer_down(95, 18);
+    wasm_set_power(0.75);
+    wasm_pointer_up();
+    wasm_tick(0.05);
+
+    let wasm_frame_length = wasm_render_frame();
+    let wasm_frame_bytes = unsafe { std::slice::from_raw_parts(wasm_frame_ptr(), wasm_frame_length) };
+    let wasm_frame_output =
+        std::str::from_utf8(wasm_frame_bytes).expect("WASM frame output must be valid UTF-8");
+
+    assert_eq!(
+        native_frame_output, wasm_frame_output,
+        "native (.exe) and WASM (web) renderers must produce identical frames"
+    );
+}
