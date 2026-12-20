@@ -44,10 +44,6 @@ impl MixedCanvas {
         }
     }
 
-    fn clear_dot(&mut self, dot_x: i32, dot_y: i32) {
-        self.set_dot(dot_x, dot_y, 0);
-    }
-
     fn draw_line_dot(&mut self, start_x: i32, start_y: i32, end_x: i32, end_y: i32, luminance: u8) {
         let delta_x = (end_x - start_x).abs();
         let negative_delta_y = -(end_y - start_y).abs();
@@ -290,74 +286,32 @@ fn draw_background_and_ground(canvas: &mut MixedCanvas, game_state: &GameState) 
 fn draw_target(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
     let target_position = game_state.config.target.pos;
-    let (target_dot_x, target_dot_y) = project_dot(target_position, grid);
+    let (target_column, target_row) = project_iso(target_position, grid);
     let (stand_base_x, stand_base_y) =
         project_dot(Vec3::new(target_position.x, target_position.y, 0.0), grid);
 
-    // Ground shadow
-    canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 12, 3);
+    // Ground shadow under tripod stand
+    canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 14, 3);
 
-    // 3-legged tripod stand (Braille + crisp ASCII feet)
-    canvas.draw_line_dot(target_dot_x - 3, target_dot_y + 8, stand_base_x - 8, stand_base_y + 1, 155);
-    canvas.draw_line_dot(target_dot_x, target_dot_y + 8, stand_base_x + 1, stand_base_y + 3, 175);
-    canvas.draw_line_dot(target_dot_x + 4, target_dot_y + 8, stand_base_x + 10, stand_base_y + 1, 155);
-    canvas.set_char((stand_base_x - 8) / 2, (stand_base_y + 1) / 4, '/', 165);
-    canvas.set_char((stand_base_x + 1) / 2, (stand_base_y + 3) / 4, '|', 175);
-    canvas.set_char((stand_base_x + 10) / 2, (stand_base_y + 1) / 4, '\\', 165);
+    // Baked 3/4 target sprite aligned so red bullseye centroid (col 6, row 4) sits on target_pos
+    draw_color_halfblock_sprite(
+        canvas,
+        target_column - 6,
+        target_row - 4,
+        &sixel_sprites::HB_TARGET,
+    );
 
-    // 3D cylindrical side thickness
-    let ellipse_radius_x = 10.0_f32;
-    let ellipse_radius_y = 13.5_f32;
-    for offset_y in -14..=14_i32 {
-        for offset_x in -10..=14_i32 {
-            let side_distance_squared =
-                ((offset_x as f32 - 3.5) / ellipse_radius_x).powi(2)
-                    + (offset_y as f32 / ellipse_radius_y).powi(2);
-            if side_distance_squared <= 1.0 {
-                let rim_luminance = if offset_y > 4 { 115 } else { 150 };
-                canvas.set_dot(target_dot_x + offset_x, target_dot_y + offset_y, rim_luminance);
-            }
-        }
-    }
-
-    // Concentric 3/4 angled target rings in Braille + crisp ASCII bullseye center
-    for offset_y in -14..=14_i32 {
-        for offset_x in -10..=10_i32 {
-            let normalized_radius = ((offset_x as f32 / ellipse_radius_x).powi(2)
-                + (offset_y as f32 / ellipse_radius_y).powi(2))
-            .sqrt();
-            if normalized_radius <= 1.0 {
-                let dot_x = target_dot_x + offset_x;
-                let dot_y = target_dot_y + offset_y;
-                if normalized_radius <= 0.22 {
-                    canvas.set_dot(dot_x, dot_y, 255);
-                } else if normalized_radius <= 0.42 {
-                    canvas.set_dot(dot_x, dot_y, 200);
-                } else if normalized_radius <= 0.63 {
-                    if (offset_x + offset_y) & 1 == 0 || normalized_radius < 0.56 {
-                        canvas.set_dot(dot_x, dot_y, 155);
-                    } else {
-                        canvas.clear_dot(dot_x, dot_y);
-                    }
-                } else if normalized_radius <= 0.84 {
-                    if (offset_x + offset_y) & 1 == 0 {
-                        canvas.set_dot(dot_x, dot_y, 95);
-                    } else {
-                        canvas.clear_dot(dot_x, dot_y);
-                    }
-                } else {
-                    canvas.set_dot(dot_x, dot_y, 240);
-                }
-            }
-        }
-    }
-    let (target_center_column, target_center_row) = project_iso(target_position, grid);
-    canvas.set_char(target_center_column, target_center_row, '@', 255);
-
-    // Stuck arrows embedded in target face
-    for stuck_arrow_position in &game_state.stuck_arrows {
-        let (stuck_column, stuck_row) = project_iso(*stuck_arrow_position, grid);
-        canvas.write_str(stuck_column - 2, stuck_row, "}->", 245);
+    // Stuck arrows embedded in target face using the exact same rotated arrow look
+    for stuck_arrow in &game_state.stuck_arrows {
+        // Offset anchor back by ~3 px along impact vector so the arrowhead tip embeds at hit pos
+        draw_rotated_arrow(
+            canvas,
+            stuck_arrow.pos,
+            grid,
+            stuck_arrow.angle,
+            0.0,
+            true,
+        );
     }
 }
 
@@ -442,6 +396,65 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
     }
 }
 
+fn draw_rotated_arrow(
+    canvas: &mut MixedCanvas,
+    world_position: Vec3,
+    grid: &GridConfig,
+    flight_angle: f32,
+    flex_wave: f32,
+    is_embedded: bool,
+) {
+    let (center_column, center_row) = project_iso_f(world_position, grid);
+    let tangent_x = flight_angle.cos();
+    let tangent_y = flight_angle.sin();
+    let normal_x = -tangent_y;
+    let normal_y = tangent_x;
+
+    // When embedded in the target, shift anchor backward so the broadhead sits inside the hit point
+    let embed_shift = if is_embedded { -2.5 } else { 0.0 };
+    let anchor_pixel_x = center_column + tangent_x * embed_shift;
+    let anchor_pixel_y = center_row * 2.0 + tangent_y * embed_shift;
+    let tip_step = if is_embedded { 1 } else { 3 };
+
+    for step_index in -6..=tip_step {
+        let shaft_offset = step_index as f32;
+        let arch_factor = (1.0 - (shaft_offset / 5.0).powi(2)).max(0.0);
+        let bend_offset = flex_wave * arch_factor;
+
+        let pixel_x =
+            (anchor_pixel_x + tangent_x * shaft_offset + normal_x * bend_offset).round() as i32;
+        let pixel_y =
+            (anchor_pixel_y + tangent_y * shaft_offset + normal_y * bend_offset).round() as i32;
+
+        let segment_color: RgbColor = match step_index {
+            -6 => (168, 140, 104), // Tail nock
+            -5 => (124, 94, 64),   // Fletching wrap
+            -4 => (158, 118, 82),  // Wood shaft highlight
+            -3..=-1 => (138, 98, 64),
+            0 => (128, 90, 56),
+            1 => (182, 190, 198), // Steel collar
+            2 => (234, 240, 245), // Broadhead blade
+            _ => (255, 255, 255), // Sharp tip
+        };
+        canvas.set_halfblock_pixel(pixel_x, pixel_y, segment_color);
+
+        // Thin angled feather fletching wings at the tail
+        if step_index == -5 {
+            for wing_side in [-1.0_f32, 1.0_f32] {
+                let wing_x = (anchor_pixel_x
+                    + tangent_x * shaft_offset
+                    + normal_x * (bend_offset + wing_side))
+                    .round() as i32;
+                let wing_y = (anchor_pixel_y
+                    + tangent_y * shaft_offset
+                    + normal_y * (bend_offset + wing_side))
+                    .round() as i32;
+                canvas.set_halfblock_pixel(wing_x, wing_y, (146, 118, 86));
+            }
+        }
+    }
+}
+
 fn draw_flying_arrow(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
     let trail_length = game_state.trail.len();
@@ -454,79 +467,52 @@ fn draw_flying_arrow(canvas: &mut MixedCanvas, game_state: &GameState) {
         canvas.set_dot(shadow_dot_x, shadow_dot_y, 75);
     }
     if let Some(active_arrow) = game_state.arrow {
-        let (center_column, center_row) = project_iso_f(active_arrow.pos, grid);
-        let center_pixel_x = center_column;
-        let center_pixel_y = center_row * 2.0;
-
-        // Rotate arrow shaft to match its live projected velocity vector (climb/apex/descent)
         let flight_angle = arrow_screen_angle(&active_arrow, grid);
-        let tangent_x = flight_angle.cos();
-        let tangent_y = flight_angle.sin();
-        let normal_x = -tangent_y;
-        let normal_y = tangent_x;
-
-        // Subtle power-based shaft flex (archer's paradox) scaled by current speed ratio
         let current_speed = (active_arrow.vel.x.powi(2)
             + active_arrow.vel.y.powi(2)
             + active_arrow.vel.z.powi(2))
         .sqrt();
         let speed_ratio = (current_speed / game_state.config.max_speed.max(1.0)).clamp(0.0, 1.0);
         let flex_wave = (game_state.time * 28.0).sin() * speed_ratio * 0.9;
-
-        for step_index in -6..=3_i32 {
-            let shaft_offset = step_index as f32;
-            let arch_factor = (1.0 - (shaft_offset / 5.0).powi(2)).max(0.0);
-            let bend_offset = flex_wave * arch_factor;
-
-            let pixel_x =
-                (center_pixel_x + tangent_x * shaft_offset + normal_x * bend_offset).round() as i32;
-            let pixel_y =
-                (center_pixel_y + tangent_y * shaft_offset + normal_y * bend_offset).round() as i32;
-
-            let segment_color: RgbColor = match step_index {
-                -6 => (168, 140, 104), // Tail nock
-                -5 => (124, 94, 64),   // Fletching wrap
-                -4 => (158, 118, 82),  // Wood shaft highlight
-                -3..=-1 => (138, 98, 64),
-                0 => (128, 90, 56),
-                1 => (182, 190, 198), // Steel collar
-                2 => (234, 240, 245), // Broadhead blade
-                _ => (255, 255, 255), // Sharp tip
-            };
-            canvas.set_halfblock_pixel(pixel_x, pixel_y, segment_color);
-
-            // Thin angled feather fletching wings at the tail
-            if step_index == -5 {
-                for wing_side in [-1.0_f32, 1.0_f32] {
-                    let wing_x = (center_pixel_x
-                        + tangent_x * shaft_offset
-                        + normal_x * (bend_offset + wing_side))
-                        .round() as i32;
-                    let wing_y = (center_pixel_y
-                        + tangent_y * shaft_offset
-                        + normal_y * (bend_offset + wing_side))
-                        .round() as i32;
-                    canvas.set_halfblock_pixel(wing_x, wing_y, (146, 118, 86));
-                }
-            }
-        }
+        draw_rotated_arrow(
+            canvas,
+            active_arrow.pos,
+            grid,
+            flight_angle,
+            flex_wave,
+            false,
+        );
     }
 }
 
-fn power_segment_color(segment_index: usize, total_segments: usize) -> RgbColor {
+fn white_gradient_color(segment_index: usize, total_segments: usize, minimum_shade: u8) -> RgbColor {
     let progress = if total_segments <= 1 {
-        0.0
+        1.0
     } else {
         segment_index as f32 / (total_segments - 1) as f32
     };
-    let slight_yellow: RgbColor = (248, 232, 112);
-    let orange: RgbColor = (245, 148, 42);
-    let red: RgbColor = (232, 48, 44);
+    let start_color: RgbColor = (minimum_shade, minimum_shade, minimum_shade);
+    let bright_white: RgbColor = (255, 255, 255);
+    interpolate_rgb_color(start_color, bright_white, progress)
+}
 
-    if progress < 0.5 {
-        interpolate_rgb_color(slight_yellow, orange, progress * 2.0)
-    } else {
-        interpolate_rgb_color(orange, red, (progress - 0.5) * 2.0)
+fn draw_meter_blocks(
+    canvas: &mut MixedCanvas,
+    start_column: i32,
+    row: i32,
+    segment_count: usize,
+    filled_segments: usize,
+    minimum_shade: u8,
+) {
+    for segment_index in 0..segment_count {
+        let segment_column = start_column + segment_index as i32;
+        if segment_index < filled_segments {
+            let segment_color =
+                white_gradient_color(segment_index, segment_count, minimum_shade);
+            canvas.set_char_color(segment_column, row, '\u{2588}', segment_color);
+        } else {
+            canvas.set_char_color(segment_column, row, '\u{2591}', (68, 70, 74));
+        }
     }
 }
 
@@ -568,27 +554,29 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     );
     canvas.write_str(0, 0, &top_hud_text, 245);
 
-    let power_bar_segment_count = 12usize;
-    let filled_power_segments = (game_state.power * power_bar_segment_count as f32).round() as usize;
-    let power_bar_start_column = 6i32;
+    let meter_segment_count = 10usize;
+    let filled_power_segments = (game_state.power * meter_segment_count as f32).round() as usize;
+    let filled_stamina_segments =
+        (game_state.hold_stamina * meter_segment_count as f32).round() as usize;
     let hud_bottom_row = canvas.height as i32 - 1;
     let bottom_hud_text = format!(
-        " PWR:[            ] {:>3}% | AIM({:+.2},{:+.2}) | LClick/Space:Charge  Mouse/WASD:Aim  R:Reset  Q:Quit",
+        " PWR:[          ] {:>3}% | HLD:[          ] {:>3}% | AIM({:+.2},{:+.2}) | LClick/Space:Draw WASD:Aim R:Reset Q:Quit",
         (game_state.power * 100.0).round() as u32,
+        (game_state.hold_stamina * 100.0).round() as u32,
         game_state.yaw,
         game_state.pitch
     );
     canvas.write_str(0, hud_bottom_row, &bottom_hud_text, 240);
 
-    for segment_index in 0..power_bar_segment_count {
-        let segment_column = power_bar_start_column + segment_index as i32;
-        if segment_index < filled_power_segments {
-            let segment_color = power_segment_color(segment_index, power_bar_segment_count);
-            canvas.set_char_color(segment_column, hud_bottom_row, '\u{2588}', segment_color);
-        } else {
-            canvas.set_char_color(segment_column, hud_bottom_row, '\u{2591}', (72, 76, 82));
-        }
-    }
+    draw_meter_blocks(canvas, 6, hud_bottom_row, meter_segment_count, filled_power_segments, 122);
+    draw_meter_blocks(
+        canvas,
+        30,
+        hud_bottom_row,
+        meter_segment_count,
+        filled_stamina_segments,
+        104,
+    );
 
     if game_state.round_over {
         let round_over_banner = format!(

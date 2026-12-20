@@ -1,5 +1,6 @@
 /target/
 /standalone/
+/build-all.bat
 Cargo.lock
 **/*.rs.bk
 *.pdb

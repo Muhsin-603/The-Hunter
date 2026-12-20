@@ -346,3 +346,62 @@ fn arrow_screen_angle_tracks_climb_apex_and_descent() {
     assert!(climbing_angle < apex_angle);
     assert!(falling_angle > apex_angle);
 }
+
+#[test]
+fn hold_stamina_drains_faster_at_high_power_and_auto_releases_at_zero() {
+    let mut level_config = LevelConfig::level_1();
+    level_config.max_hold_seconds = 2.0;
+
+    let mut game_state = GameState::new(level_config);
+    assert!((game_state.hold_stamina - 1.0).abs() < 1e-4);
+
+    game_state.start_charge();
+    game_state.power = 0.2;
+    game_state.tick(0.5);
+    let stamina_after_low_power_hold = game_state.hold_stamina;
+    assert!(stamina_after_low_power_hold < 1.0);
+
+    game_state.reset();
+    game_state.start_charge();
+    game_state.power = 1.0;
+    game_state.tick(0.5);
+    let stamina_after_high_power_hold = game_state.hold_stamina;
+    assert!(
+        stamina_after_high_power_hold < stamina_after_low_power_hold,
+        "higher draw power should drain hold stamina faster"
+    );
+
+    // Continue holding until stamina runs out -> bow must auto-release
+    for _ in 0..40 {
+        game_state.tick(0.1);
+    }
+    assert!(game_state.arrows_left < level_config.max_arrows);
+    assert!(!game_state.charging);
+}
+
+#[test]
+fn target_hit_records_stuck_arrow_position_and_impact_angle() {
+    let mut level_config = LevelConfig::level_1();
+    level_config.wind = WindConfig {
+        base_x: 0.0,
+        base_y: 0.0,
+        amplitude_x: 0.0,
+        amplitude_y: 0.0,
+        pattern: WindPattern::Sine { frequency: 1.0 },
+    };
+    let mut game_state = GameState::new(level_config);
+    let (target_column, target_row) = project_iso(level_config.target.pos, &level_config.grid);
+    game_state.aim_from_cursor(target_column as u16, target_row as u16);
+    game_state.start_charge();
+    game_state.power = 0.75;
+    game_state.release_fire();
+
+    for _ in 0..80 {
+        game_state.tick(0.035);
+    }
+
+    assert_eq!(game_state.stuck_arrows.len(), 1);
+    let stuck_arrow = game_state.stuck_arrows[0];
+    assert!((stuck_arrow.pos.x - level_config.target.pos.x).abs() < 1e-4);
+    assert!(stuck_arrow.angle.is_finite());
+}

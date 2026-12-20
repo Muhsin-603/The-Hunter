@@ -70,6 +70,7 @@ pub struct LevelConfig {
     pub gravity: f32,
     pub max_speed: f32,
     pub charge_rate: f32,
+    pub max_hold_seconds: f32,
 }
 
 impl LevelConfig {
@@ -106,6 +107,7 @@ impl LevelConfig {
             gravity: 9.8,
             max_speed: 30.0,
             charge_rate: 0.85,
+            max_hold_seconds: 3.0,
         }
     }
 }
@@ -123,12 +125,19 @@ pub struct Arrow {
     pub vel: Vec3,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StuckArrow {
+    pub pos: Vec3,
+    pub angle: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct GameState {
     pub config: LevelConfig,
     pub yaw: f32,
     pub pitch: f32,
     pub power: f32,
+    pub hold_stamina: f32,
     pub charging: bool,
     pub recoil_timer: f32,
     pub arrows_left: u32,
@@ -136,7 +145,7 @@ pub struct GameState {
     pub last_hit: Option<u32>,
     pub arrow: Option<Arrow>,
     pub trail: Vec<Vec3>,
-    pub stuck_arrows: Vec<Vec3>,
+    pub stuck_arrows: Vec<StuckArrow>,
     pub time: f32,
     pub round_over: bool,
 }
@@ -149,6 +158,7 @@ impl GameState {
             yaw: 0.0,
             pitch: 0.22,
             power: 0.0,
+            hold_stamina: 1.0,
             charging: false,
             recoil_timer: 0.0,
             score: 0,
@@ -215,6 +225,7 @@ impl GameState {
         if self.arrow.is_none() && !self.round_over && self.arrows_left > 0 && !self.charging {
             self.charging = true;
             self.power = 0.1;
+            self.hold_stamina = 1.0;
         }
     }
 
@@ -232,6 +243,7 @@ impl GameState {
                 vel: initial_velocity,
             });
             self.power = 0.0;
+            self.hold_stamina = 1.0;
         }
     }
 
@@ -241,7 +253,20 @@ impl GameState {
             self.recoil_timer = (self.recoil_timer - delta_seconds).max(0.0);
         }
         if self.charging {
+            let drain_multiplier = 0.6 + 0.8 * self.power;
+            let hold_duration = self.config.max_hold_seconds.max(0.1);
+            self.hold_stamina =
+                (self.hold_stamina - (delta_seconds * drain_multiplier) / hold_duration).max(0.0);
             self.power = (self.power + self.config.charge_rate * delta_seconds).min(1.0);
+
+            if self.hold_stamina <= 0.0 {
+                // Tired auto-release with slight deterministic fatigue wobble
+                let fatigue_wobble = (self.time * 19.0).sin() * 0.06;
+                self.aim_delta(fatigue_wobble * 0.6, fatigue_wobble);
+                self.release_fire();
+            }
+        } else if self.hold_stamina < 1.0 {
+            self.hold_stamina = (self.hold_stamina + delta_seconds * 0.8).min(1.0);
         }
         if let Some(mut active_arrow) = self.arrow {
             let previous_position = active_arrow.pos;
@@ -255,9 +280,13 @@ impl GameState {
             if let Some((hit_points, hit_position)) =
                 score_target_hit_pos(previous_position, active_arrow.pos, &self.config.target)
             {
+                let impact_angle = arrow_screen_angle(&active_arrow, &self.config.grid);
                 self.score += hit_points;
                 self.last_hit = Some(hit_points);
-                self.stuck_arrows.push(hit_position);
+                self.stuck_arrows.push(StuckArrow {
+                    pos: hit_position,
+                    angle: impact_angle,
+                });
                 self.arrow = None;
                 if self.arrows_left == 0 {
                     self.round_over = true;
