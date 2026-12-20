@@ -113,6 +113,13 @@ impl LevelConfig {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppScreen {
+    StartMenu,
+    Settings,
+    Playing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArcherPose {
     Idle,
     Charging(u8),
@@ -148,6 +155,9 @@ pub struct GameState {
     pub stuck_arrows: Vec<StuckArrow>,
     pub time: f32,
     pub round_over: bool,
+    pub screen: AppScreen,
+    pub menu_index: usize,
+    pub show_aim_arc: bool,
 }
 
 impl GameState {
@@ -168,7 +178,28 @@ impl GameState {
             stuck_arrows: Vec::with_capacity(config.max_arrows as usize),
             time: 0.0,
             round_over: false,
+            screen: AppScreen::Playing,
+            menu_index: 0,
+            show_aim_arc: true,
         }
+    }
+
+    pub fn menu_prev(&mut self) {
+        let item_count = if self.screen == AppScreen::Settings {
+            2
+        } else {
+            3
+        };
+        self.menu_index = (self.menu_index + item_count - 1) % item_count;
+    }
+
+    pub fn menu_next(&mut self) {
+        let item_count = if self.screen == AppScreen::Settings {
+            2
+        } else {
+            3
+        };
+        self.menu_index = (self.menu_index + 1) % item_count;
     }
 
     pub fn archer_pose(&self) -> ArcherPose {
@@ -222,7 +253,12 @@ impl GameState {
     }
 
     pub fn start_charge(&mut self) {
-        if self.arrow.is_none() && !self.round_over && self.arrows_left > 0 && !self.charging {
+        if self.screen == AppScreen::Playing
+            && self.arrow.is_none()
+            && !self.round_over
+            && self.arrows_left > 0
+            && !self.charging
+        {
             self.charging = true;
             self.power = 0.1;
             self.hold_stamina = 1.0;

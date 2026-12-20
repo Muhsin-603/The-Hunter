@@ -319,6 +319,111 @@
       letter-spacing: 0.06em;
       z-index: 60;
     }
+
+    /* Fullscreen aesthetic terminal start screen */
+    #start-screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0c0c0e;
+      z-index: 35;
+      padding:
+        max(14px, env(safe-area-inset-top))
+        max(14px, env(safe-area-inset-right))
+        max(14px, env(safe-area-inset-bottom))
+        max(14px, env(safe-area-inset-left));
+    }
+    #start-screen.hidden { display: none; }
+    #start-card {
+      width: 100%;
+      height: 100%;
+      border: 1px solid #4e545c;
+      padding: 18px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+    }
+    #start-meta {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+    }
+    #start-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      max-width: 340px;
+    }
+    #start-emblem {
+      font-size: 14px;
+      line-height: 1.1;
+      color: var(--accent-green);
+      white-space: pre;
+      margin-bottom: 4px;
+    }
+    #start-title {
+      font-size: clamp(24px, 5vw, 38px);
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      color: var(--text-main);
+      padding-left: 0.28em;
+    }
+    #start-subtitle {
+      font-size: 11px;
+      letter-spacing: 0.2em;
+      color: var(--text-muted);
+      width: 100%;
+      border-top: 1px solid #4e545c;
+      padding-top: 8px;
+    }
+    #start-actions {
+      display: flex;
+      flex-direction: row;
+      gap: 10px;
+      width: 100%;
+      max-width: 320px;
+      padding-top: 10px;
+    }
+    .start-btn {
+      flex: 1;
+      height: 46px;
+      background: #0c0c0e;
+      color: var(--text-main);
+      border: 1px solid var(--panel-border);
+      border-radius: 0;
+      font: 700 12px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .start-btn:active {
+      background: var(--text-main);
+      color: #0c0c0e;
+    }
+    .start-btn.selected {
+      border-color: var(--accent-green);
+      box-shadow: 0 0 0 1px var(--accent-green);
+    }
+    .start-btn.primary {
+      background: var(--accent-green);
+      color: #0c0c0e;
+      border-color: var(--accent-green);
+    }
+    #start-hint {
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
     @media (orientation: portrait) and (max-width: 768px) {
       #rotate-notice { display: flex; }
     }
@@ -331,6 +436,29 @@
     <div id="top-buttons">
       <button id="settings-button" class="icon-button" type="button" aria-label="Controls settings">&#9881;</button>
       <button id="reset-button" class="icon-button" type="button" aria-label="Reset round">R</button>
+    </div>
+
+    <div id="start-screen" role="dialog" aria-label="The Hunter start screen">
+      <div id="start-card">
+        <div id="start-meta">
+          <span>v0.1.0</span>
+          <span>LEVEL 01</span>
+        </div>
+        <div id="start-center">
+          <pre id="start-emblem"> )
+  \  |
+--|----&gt;
+  /  |
+ )</pre>
+          <div id="start-title">THE HUNTER</div>
+          <div id="start-subtitle">2.5D ARCHERY RANGE</div>
+          <div id="start-actions">
+            <button id="start-game-button" class="start-btn primary" type="button">[ START ]</button>
+            <button id="start-settings-button" class="start-btn" type="button">[ SETTINGS ]</button>
+          </div>
+        </div>
+        <div id="start-hint">AIM  •  HOLD TO DRAW  •  RELEASE TO FIRE</div>
+      </div>
     </div>
 
     <div id="move-mode-banner" role="status">
@@ -554,6 +682,10 @@
 
       const joystickBase = document.getElementById("joystick-base");
       const joystickKnob = document.getElementById("joystick-knob");
+      const startScreen = document.getElementById("start-screen");
+      const startGameButton = document.getElementById("start-game-button");
+      const startSettingsButton = document.getElementById("start-settings-button");
+      const topButtons = document.getElementById("top-buttons");
       const settingsButton = document.getElementById("settings-button");
       const settingsBackdrop = document.getElementById("settings-backdrop");
       const visibleToggle = document.getElementById("joystick-visible-toggle");
@@ -566,6 +698,16 @@
       const closeSettingsButton = document.getElementById("close-settings-button");
 
       let joystickSettings = loadJoystickSettings();
+      let isGameStarted = false;
+      let startMenuSelectedIndex = 0;
+      const startMenuButtons = [startGameButton, startSettingsButton];
+
+      function updateStartMenuSelection() {
+        startMenuButtons.forEach((buttonElement, index) => {
+          buttonElement.classList.toggle("selected", index === startMenuSelectedIndex);
+        });
+      }
+      updateStartMenuSelection();
       let isSettingsOpen = false;
       let isMoveModeActive = false;
       let isDraggingJoystickBase = false;
@@ -576,7 +718,10 @@
 
       function applyJoystickLayout() {
         clampJoystickPosition(joystickSettings);
-        joystickBase.style.display = joystickSettings.visible ? "flex" : "none";
+        const showJoystickNow = joystickSettings.visible && (isGameStarted || isMoveModeActive);
+        joystickBase.style.display = showJoystickNow ? "flex" : "none";
+        topButtons.style.display = isGameStarted ? "flex" : "none";
+        startScreen.classList.toggle("hidden", isGameStarted || isSettingsOpen || isMoveModeActive);
         joystickBase.style.width = `${joystickSettings.size}px`;
         joystickBase.style.height = `${joystickSettings.size}px`;
         joystickBase.style.left = `${joystickSettings.left}px`;
@@ -627,6 +772,20 @@
       }
 
       applyJoystickLayout();
+
+      startGameButton.addEventListener("click", () => {
+        isGameStarted = true;
+        isSettingsOpen = false;
+        isMoveModeActive = false;
+        exports.wasm_reset();
+        applyJoystickLayout();
+      });
+
+      startSettingsButton.addEventListener("click", () => {
+        isSettingsOpen = true;
+        isMoveModeActive = false;
+        applyJoystickLayout();
+      });
 
       joystickBase.addEventListener("pointerdown", (pointerEvent) => {
         pointerEvent.preventDefault();
@@ -744,7 +903,7 @@
       let previousFrameTime = performance.now();
 
       canvasElement.addEventListener("pointerdown", (pointerEvent) => {
-        if (isSettingsOpen || isMoveModeActive) {
+        if (!isGameStarted || isSettingsOpen || isMoveModeActive) {
           return;
         }
         pointerEvent.preventDefault();
@@ -761,7 +920,7 @@
       });
 
       canvasElement.addEventListener("pointermove", (pointerEvent) => {
-        if (isSettingsOpen || isMoveModeActive) {
+        if (!isGameStarted || isSettingsOpen || isMoveModeActive) {
           return;
         }
         const { gridColumn, gridRow } = clientPointToGridCell(
@@ -788,6 +947,37 @@
       });
 
       window.addEventListener("keydown", (keyboardEvent) => {
+        if (!isGameStarted && !isSettingsOpen && !isMoveModeActive) {
+          switch (keyboardEvent.key) {
+            case "ArrowUp":
+            case "ArrowLeft":
+            case "w":
+            case "W":
+            case "a":
+            case "A":
+              keyboardEvent.preventDefault();
+              startMenuSelectedIndex =
+                (startMenuSelectedIndex + startMenuButtons.length - 1) % startMenuButtons.length;
+              updateStartMenuSelection();
+              break;
+            case "ArrowDown":
+            case "ArrowRight":
+            case "s":
+            case "S":
+            case "d":
+            case "D":
+              keyboardEvent.preventDefault();
+              startMenuSelectedIndex = (startMenuSelectedIndex + 1) % startMenuButtons.length;
+              updateStartMenuSelection();
+              break;
+            case "Enter":
+            case " ":
+              keyboardEvent.preventDefault();
+              startMenuButtons[startMenuSelectedIndex].click();
+              break;
+          }
+          return;
+        }
         if (keyboardEvent.repeat && keyboardEvent.code === "Space") {
           return;
         }

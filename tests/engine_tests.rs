@@ -1,8 +1,8 @@
 use the_hunter::assets::render_frame;
 use the_hunter::engine::{
     arrow_screen_angle, comic_shake, launch_velocity, project_iso, score_target_hit, wind_at,
-    ArcherPose, Arrow, GameState, GridConfig, LevelConfig, TargetConfig, TargetRing, Vec3,
-    WindConfig, WindPattern,
+    AppScreen, ArcherPose, Arrow, GameState, GridConfig, LevelConfig, TargetConfig, TargetRing,
+    Vec3, WindConfig, WindPattern,
 };
 use the_hunter::wasm::{
     wasm_aim_delta, wasm_frame_ptr, wasm_grid_height, wasm_grid_width, wasm_init,
@@ -404,4 +404,33 @@ fn target_hit_records_stuck_arrow_position_and_impact_angle() {
     let stuck_arrow = game_state.stuck_arrows[0];
     assert!((stuck_arrow.pos.x - level_config.target.pos.x).abs() < 1e-4);
     assert!(stuck_arrow.angle.is_finite());
+}
+
+#[test]
+fn start_menu_blocks_charging_and_renders_title_card() {
+    let mut game_state = GameState::new(LevelConfig::level_1());
+    game_state.screen = AppScreen::StartMenu;
+
+    game_state.start_charge();
+    assert!(!game_state.charging);
+
+    let mut frame_output = String::new();
+    render_frame(&game_state, &mut frame_output);
+    assert!(frame_output.contains("T H E   H U N T E R"));
+    assert!(frame_output.contains("[ START ]"));
+    assert!(frame_output.contains("[ SETTINGS ]"));
+
+    game_state.menu_next();
+    assert_eq!(game_state.menu_index, 1);
+    game_state.menu_prev();
+    assert_eq!(game_state.menu_index, 0);
+    game_state.menu_prev();
+    assert_eq!(game_state.menu_index, 2);
+
+    game_state.screen = AppScreen::Settings;
+    game_state.menu_index = 0;
+    let mut settings_output = String::new();
+    render_frame(&game_state, &mut settings_output);
+    assert!(settings_output.contains("S E T T I N G S"));
+    assert!(settings_output.contains("AIM ARC"));
 }

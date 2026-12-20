@@ -1,8 +1,8 @@
 use std::fmt::Write;
 
 use crate::engine::{
-    arrow_screen_angle, comic_shake, project_iso, project_iso_f, wind_at, ArcherPose, GameState,
-    GridConfig, Vec3,
+    arrow_screen_angle, comic_shake, project_iso, project_iso_f, wind_at, AppScreen, ArcherPose,
+    GameState, GridConfig, Vec3,
 };
 
 #[path = "sixel_sprites.rs"]
@@ -369,7 +369,11 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
     );
 
     // 3D Ballistic Trajectory Arc + Ground Shadow + Target-Lock Feedback
-    if game_state.arrow.is_none() && !game_state.round_over {
+    if game_state.screen == AppScreen::Playing
+        && game_state.show_aim_arc
+        && game_state.arrow.is_none()
+        && !game_state.round_over
+    {
         let (arc_points, target_hit, ground_landing) = game_state.preview_trajectory_with_hit(42);
         for (point_index, world_point) in arc_points.iter().enumerate() {
             let (flight_dot_x, flight_dot_y) = project_dot(*world_point, grid);
@@ -543,7 +547,7 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
         None => String::new(),
     };
     let top_hud_text = format!(
-        " SCORE:{:>3}  |  ARROWS:{}/{}  |  WIND:{} ({:+.1},{:+.1})  |  {}",
+        " SCORE:{:>3} | ARROWS:{}/{} | WIND:{} ({:+.1},{:+.1}) | {}",
         game_state.score,
         game_state.arrows_left,
         game_state.config.max_arrows,
@@ -558,25 +562,37 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     let filled_power_segments = (game_state.power * meter_segment_count as f32).round() as usize;
     let filled_stamina_segments =
         (game_state.hold_stamina * meter_segment_count as f32).round() as usize;
-    let hud_bottom_row = canvas.height as i32 - 1;
-    let bottom_hud_text = format!(
-        " PWR:[          ] {:>3}% | HLD:[          ] {:>3}% | AIM({:+.2},{:+.2}) | LClick/Space:Draw WASD:Aim R:Reset Q:Quit",
+    let meters_hud_text = format!(
+        "PWR:[          ] {:>3}% | HLD:[          ] {:>3}%",
         (game_state.power * 100.0).round() as u32,
         (game_state.hold_stamina * 100.0).round() as u32,
-        game_state.yaw,
-        game_state.pitch
     );
-    canvas.write_str(0, hud_bottom_row, &bottom_hud_text, 240);
+    let meters_start_column = (canvas.width as i32 - meters_hud_text.len() as i32 - 1).max(0);
+    canvas.write_str(meters_start_column, 0, &meters_hud_text, 240);
 
-    draw_meter_blocks(canvas, 6, hud_bottom_row, meter_segment_count, filled_power_segments, 122);
     draw_meter_blocks(
         canvas,
-        30,
-        hud_bottom_row,
+        meters_start_column + 5,
+        0,
+        meter_segment_count,
+        filled_power_segments,
+        122,
+    );
+    draw_meter_blocks(
+        canvas,
+        meters_start_column + 29,
+        0,
         meter_segment_count,
         filled_stamina_segments,
         104,
     );
+
+    let hud_bottom_row = canvas.height as i32 - 1;
+    let bottom_hud_text = format!(
+        " AIM({:+.2},{:+.2}) | LClick/Space:Draw  Mouse/WASD:Aim  R:Reset  Q:Quit",
+        game_state.yaw, game_state.pitch
+    );
+    canvas.write_str(0, hud_bottom_row, &bottom_hud_text, 200);
 
     if game_state.round_over {
         let round_over_banner = format!(
@@ -676,16 +692,141 @@ fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
     frame_output.push_str("\x1b[0m");
 }
 
+fn draw_centered_text(canvas: &mut MixedCanvas, row: i32, text: &str, color: RgbColor) {
+    let start_column = (canvas.width as i32 - text.len() as i32).max(0) / 2;
+    for (index, character) in text.chars().enumerate() {
+        if character != ' ' {
+            canvas.set_char_color(start_column + index as i32, row, character, color);
+        }
+    }
+}
+
+fn draw_fullscreen_frame(canvas: &mut MixedCanvas, top_right_label: &str) {
+    let width = canvas.width as i32;
+    let height = canvas.height as i32;
+    let border_color: RgbColor = (78, 84, 92);
+    let muted_gray: RgbColor = (138, 146, 154);
+
+    canvas.set_char_color(0, 0, '+', border_color);
+    canvas.set_char_color(width - 1, 0, '+', border_color);
+    canvas.set_char_color(0, height - 1, '+', border_color);
+    canvas.set_char_color(width - 1, height - 1, '+', border_color);
+    for column in 1..(width - 1) {
+        canvas.set_char_color(column, 0, '-', border_color);
+        canvas.set_char_color(column, height - 1, '-', border_color);
+    }
+    for row in 1..(height - 1) {
+        canvas.set_char_color(0, row, '|', border_color);
+        canvas.set_char_color(width - 1, row, '|', border_color);
+    }
+
+    let top_left_label = "v0.1.0";
+    for (index, character) in top_left_label.chars().enumerate() {
+        canvas.set_char_color(3 + index as i32, 2, character, muted_gray);
+    }
+    let right_start = width - 3 - top_right_label.len() as i32;
+    for (index, character) in top_right_label.chars().enumerate() {
+        canvas.set_char_color(right_start + index as i32, 2, character, muted_gray);
+    }
+}
+
+fn draw_start_screen(canvas: &mut MixedCanvas, menu_index: usize) {
+    draw_fullscreen_frame(canvas, "LEVEL 01");
+    let height = canvas.height as i32;
+    let center_row = height / 2;
+    let border_color: RgbColor = (78, 84, 92);
+    let accent_green: RgbColor = (125, 168, 104);
+    let bright_white: RgbColor = (242, 246, 250);
+    let muted_gray: RgbColor = (138, 146, 154);
+
+    draw_centered_text(canvas, center_row - 8, ")       ", accent_green);
+    draw_centered_text(canvas, center_row - 7, " \\  |   ", accent_green);
+    draw_centered_text(canvas, center_row - 6, "--|---->", bright_white);
+    draw_centered_text(canvas, center_row - 5, " /  |   ", accent_green);
+    draw_centered_text(canvas, center_row - 4, ")       ", accent_green);
+    draw_centered_text(canvas, center_row - 2, "T H E   H U N T E R", bright_white);
+    draw_centered_text(canvas, center_row - 1, "------------------------", border_color);
+    draw_centered_text(canvas, center_row, "2.5D ARCHERY RANGE", muted_gray);
+
+    let menu_items = [
+        (center_row + 3, "[ START ]"),
+        (center_row + 5, "[ SETTINGS ]"),
+        (center_row + 7, "[ QUIT ]"),
+    ];
+    for (item_index, (item_row, item_label)) in menu_items.iter().enumerate() {
+        if item_index == menu_index {
+            let selected_text = format!(">  {item_label}  <");
+            draw_centered_text(canvas, *item_row, &selected_text, accent_green);
+        } else {
+            draw_centered_text(canvas, *item_row, item_label, (186, 194, 202));
+        }
+    }
+
+    draw_centered_text(
+        canvas,
+        height - 3,
+        "ARROWS / WASD: NAVIGATE   |   ENTER / SPACE / CLICK: SELECT   |   Q / ESC: QUIT",
+        muted_gray,
+    );
+}
+
+fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
+    draw_fullscreen_frame(canvas, "SETTINGS");
+    let height = canvas.height as i32;
+    let center_row = height / 2;
+    let border_color: RgbColor = (78, 84, 92);
+    let accent_green: RgbColor = (125, 168, 104);
+    let bright_white: RgbColor = (242, 246, 250);
+    let muted_gray: RgbColor = (138, 146, 154);
+
+    draw_centered_text(canvas, center_row - 5, "S E T T I N G S", bright_white);
+    draw_centered_text(canvas, center_row - 4, "------------------------", border_color);
+
+    let aim_arc_status = if game_state.show_aim_arc {
+        "[ ON]"
+    } else {
+        "[OFF]"
+    };
+    let aim_arc_label = format!("AIM ARC : {aim_arc_status}");
+    if game_state.menu_index == 0 {
+        let selected_text = format!(">  {aim_arc_label}  <");
+        draw_centered_text(canvas, center_row - 1, &selected_text, accent_green);
+    } else {
+        draw_centered_text(canvas, center_row - 1, &aim_arc_label, (186, 194, 202));
+    }
+
+    let back_label = "[ BACK ]";
+    if game_state.menu_index == 1 {
+        let selected_text = format!(">  {back_label}  <");
+        draw_centered_text(canvas, center_row + 2, &selected_text, accent_green);
+    } else {
+        draw_centered_text(canvas, center_row + 2, back_label, (186, 194, 202));
+    }
+
+    draw_centered_text(
+        canvas,
+        height - 3,
+        "ARROWS / WASD: NAVIGATE   |   ENTER / SPACE / CLICK: TOGGLE   |   ESC: BACK",
+        muted_gray,
+    );
+}
+
 /// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD in one atomic frame.
 pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
     frame_output.clear();
     let grid = &game_state.config.grid;
     let mut canvas = MixedCanvas::new(grid.width, grid.height);
 
-    draw_background_and_ground(&mut canvas, game_state);
-    draw_target(&mut canvas, game_state);
-    draw_archer(&mut canvas, game_state);
-    draw_flying_arrow(&mut canvas, game_state);
-    draw_hud(&mut canvas, game_state);
+    match game_state.screen {
+        AppScreen::StartMenu => draw_start_screen(&mut canvas, game_state.menu_index),
+        AppScreen::Settings => draw_settings_screen(&mut canvas, game_state),
+        AppScreen::Playing => {
+            draw_background_and_ground(&mut canvas, game_state);
+            draw_target(&mut canvas, game_state);
+            draw_archer(&mut canvas, game_state);
+            draw_flying_arrow(&mut canvas, game_state);
+            draw_hud(&mut canvas, game_state);
+        }
+    }
     encode_mixed_ansi(&canvas, frame_output);
 }
