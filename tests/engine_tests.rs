@@ -3,6 +3,11 @@ use the_hunter::engine::{
     comic_shake, launch_velocity, project_iso, score_target_hit, wind_at, ArcherPose, GameState,
     GridConfig, LevelConfig, TargetConfig, TargetRing, Vec3, WindConfig, WindPattern,
 };
+use the_hunter::wasm::{
+    wasm_aim_delta, wasm_frame_ptr, wasm_grid_height, wasm_grid_width, wasm_init,
+    wasm_is_round_over, wasm_pointer_down, wasm_pointer_move, wasm_pointer_up, wasm_render_frame,
+    wasm_reset, wasm_tick,
+};
 
 #[test]
 fn launch_velocity_scales_with_power_and_angles() {
@@ -252,4 +257,34 @@ fn rendered_frame_excludes_sixel_sequences_and_matches_grid_height() {
 
     let line_count = frame_output.split("\r\n").count();
     assert_eq!(line_count, level_config.grid.height);
+}
+
+#[test]
+fn wasm_exports_drive_game_loop_and_render_valid_utf8() {
+    wasm_init();
+    assert_eq!(wasm_grid_width(), 120);
+    assert_eq!(wasm_grid_height(), 30);
+    assert_eq!(wasm_is_round_over(), 0);
+
+    wasm_pointer_move(95, 18);
+    wasm_aim_delta(0.02, 0.01);
+    wasm_pointer_down(95, 18);
+    wasm_tick(0.4);
+    wasm_pointer_up();
+    wasm_tick(0.05);
+
+    let frame_byte_length = wasm_render_frame();
+    assert!(frame_byte_length > 0);
+
+    let frame_bytes = unsafe { std::slice::from_raw_parts(wasm_frame_ptr(), frame_byte_length) };
+    let rendered_frame_text =
+        std::str::from_utf8(frame_bytes).expect("WASM frame buffer must be valid UTF-8");
+    assert!(!rendered_frame_text.contains("\x1bP"));
+    assert_eq!(
+        rendered_frame_text.split("\r\n").count(),
+        wasm_grid_height() as usize
+    );
+
+    wasm_reset();
+    assert_eq!(wasm_is_round_over(), 0);
 }

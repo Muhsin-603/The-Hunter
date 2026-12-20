@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0c0e">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <title>The Hunter</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #0c0c0e;
+      color: #e8eef4;
+      overflow: hidden;
+      font-family: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #game-container {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    #game-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      object-fit: contain;
+      cursor: crosshair;
+      touch-action: none;
+    }
+    #reset-button {
+      position: fixed;
+      top: 10px;
+      right: 12px;
+      padding: 8px 14px;
+      background: rgba(28, 32, 38, 0.85);
+      color: #e8eef4;
+      border: 1px solid #687078;
+      border-radius: 6px;
+      font: 600 13px ui-monospace, "Cascadia Mono", monospace;
+      z-index: 10;
+      cursor: pointer;
+    }
+    #reset-button:active { background: #3c4248; }
+    #rotate-notice {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #0c0c0e;
+      color: #e8eef4;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      font-size: 18px;
+      z-index: 20;
+    }
+    @media (orientation: portrait) and (max-width: 768px) {
+      #rotate-notice { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+    <button id="reset-button" type="button" aria-label="Reset round">R</button>
+    <div id="rotate-notice">Rotate your phone to landscape to play The Hunter.</div>
+  </div>
+
+  <script>
+    const CELL_WIDTH = 9;
+    const CELL_HEIGHT = 18;
+    const DEFAULT_BACKGROUND_COLOR = "rgb(12,12,14)";
+    const DEFAULT_FOREGROUND_COLOR = "rgb(232,238,244)";
+
+    function registerOfflineServiceWorker() {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      }
+    }
+
+    function drawAnsiFrameOnCanvas(canvasContext, ansiText, gridWidth, gridHeight) {
+      canvasContext.fillStyle = DEFAULT_BACKGROUND_COLOR;
+      canvasContext.fillRect(0, 0, gridWidth * CELL_WIDTH, gridHeight * CELL_HEIGHT);
+      canvasContext.font = `${CELL_HEIGHT - 2}px ui-monospace, "Cascadia Mono", "Consolas", monospace`;
+      canvasContext.textBaseline = "top";
+
+      let currentRow = 0;
+      let currentColumn = 0;
+      let foregroundColor = DEFAULT_FOREGROUND_COLOR;
+      let backgroundColor = DEFAULT_BACKGROUND_COLOR;
+      let textIndex = 0;
+      const textLength = ansiText.length;
+
+      while (textIndex < textLength) {
+        const charCode = ansiText.charCodeAt(textIndex);
+
+        // Parse ANSI CSI escape sequence (\x1b[...m)
+        if (charCode === 27 && ansiText.charCodeAt(textIndex + 1) === 91) {
+          const sequenceEnd = ansiText.indexOf("m", textIndex + 2);
+          if (sequenceEnd !== -1) {
+            const parameterText = ansiText.slice(textIndex + 2, sequenceEnd);
+            if (parameterText === "0") {
+              foregroundColor = DEFAULT_FOREGROUND_COLOR;
+              backgroundColor = DEFAULT_BACKGROUND_COLOR;
+            } else {
+              const parts = parameterText.split(";");
+              if (parts.length === 5 && parts[1] === "2") {
+                const rgbString = `rgb(${parts[2]},${parts[3]},${parts[4]})`;
+                if (parts[0] === "38") {
+                  foregroundColor = rgbString;
+                } else if (parts[0] === "48") {
+                  backgroundColor = rgbString;
+                }
+              }
+            }
+            textIndex = sequenceEnd + 1;
+            continue;
+          }
+        }
+
+        if (charCode === 13) {
+          textIndex += 1;
+          continue;
+        }
+        if (charCode === 10) {
+          currentRow += 1;
+          currentColumn = 0;
+          textIndex += 1;
+          continue;
+        }
+
+        const character = ansiText[textIndex];
+        const drawX = currentColumn * CELL_WIDTH;
+        const drawY = currentRow * CELL_HEIGHT;
+
+        if (backgroundColor !== DEFAULT_BACKGROUND_COLOR) {
+          canvasContext.fillStyle = backgroundColor;
+          canvasContext.fillRect(drawX, drawY, CELL_WIDTH, CELL_HEIGHT);
+        }
+
+        if (character === "\u2580") {
+          canvasContext.fillStyle = foregroundColor;
+          canvasContext.fillRect(drawX, drawY, CELL_WIDTH, CELL_HEIGHT / 2);
+        } else if (character === "\u2584") {
+          canvasContext.fillStyle = foregroundColor;
+          canvasContext.fillRect(drawX, drawY + CELL_HEIGHT / 2, CELL_WIDTH, CELL_HEIGHT / 2);
+        } else if (character !== " ") {
+          canvasContext.fillStyle = foregroundColor;
+          canvasContext.fillText(character, drawX, drawY + 1);
+        }
+
+        currentColumn += 1;
+        textIndex += 1;
+      }
+    }
+
+    function clientPointToGridCell(canvasElement, clientX, clientY, gridWidth, gridHeight) {
+      const bounds = canvasElement.getBoundingClientRect();
+      const targetAspect = (gridWidth * CELL_WIDTH) / (gridHeight * CELL_HEIGHT);
+      const containerAspect = bounds.width / Math.max(1, bounds.height);
+
+      let renderedWidth = bounds.width;
+      let renderedHeight = bounds.height;
+      let offsetLeft = 0;
+      let offsetTop = 0;
+
+      if (containerAspect > targetAspect) {
+        renderedWidth = bounds.height * targetAspect;
+        offsetLeft = (bounds.width - renderedWidth) / 2;
+      } else {
+        renderedHeight = bounds.width / targetAspect;
+        offsetTop = (bounds.height - renderedHeight) / 2;
+      }
+
+      const normalizedX = (clientX - bounds.left - offsetLeft) / Math.max(1, renderedWidth);
+      const normalizedY = (clientY - bounds.top - offsetTop) / Math.max(1, renderedHeight);
+      const gridColumn = Math.max(0, Math.min(gridWidth - 1, Math.floor(normalizedX * gridWidth)));
+      const gridRow = Math.max(0, Math.min(gridHeight - 1, Math.floor(normalizedY * gridHeight)));
+      return { gridColumn, gridRow };
+    }
+
+    async function startGame() {
+      registerOfflineServiceWorker();
+
+      const wasmResponse = await fetch("./the_hunter.wasm");
+      const wasmBytes = await wasmResponse.arrayBuffer();
+      const wasmResult = await WebAssembly.instantiate(wasmBytes, {});
+      const exports = wasmResult.instance.exports;
+
+      exports.wasm_init();
+      const gridWidth = exports.wasm_grid_width();
+      const gridHeight = exports.wasm_grid_height();
+
+      const canvasElement = document.getElementById("game-canvas");
+      canvasElement.width = gridWidth * CELL_WIDTH;
+      canvasElement.height = gridHeight * CELL_HEIGHT;
+      const canvasContext = canvasElement.getContext("2d");
+      const utf8Decoder = new TextDecoder("utf-8");
+
+      let isPointerDown = false;
+      let previousFrameTime = performance.now();
+
+      // Option A: One-thumb drag-and-release touch controls (also works with mouse)
+      canvasElement.addEventListener("pointerdown", (pointerEvent) => {
+        pointerEvent.preventDefault();
+        isPointerDown = true;
+        canvasElement.setPointerCapture(pointerEvent.pointerId);
+        const { gridColumn, gridRow } = clientPointToGridCell(
+          canvasElement,
+          pointerEvent.clientX,
+          pointerEvent.clientY,
+          gridWidth,
+          gridHeight
+        );
+        exports.wasm_pointer_down(gridColumn, gridRow);
+      });
+
+      canvasElement.addEventListener("pointermove", (pointerEvent) => {
+        const { gridColumn, gridRow } = clientPointToGridCell(
+          canvasElement,
+          pointerEvent.clientX,
+          pointerEvent.clientY,
+          gridWidth,
+          gridHeight
+        );
+        exports.wasm_pointer_move(gridColumn, gridRow);
+      });
+
+      const releasePointer = () => {
+        if (isPointerDown) {
+          isPointerDown = false;
+          exports.wasm_pointer_up();
+        }
+      };
+      canvasElement.addEventListener("pointerup", releasePointer);
+      canvasElement.addEventListener("pointercancel", releasePointer);
+
+      document.getElementById("reset-button").addEventListener("click", () => {
+        exports.wasm_reset();
+      });
+
+      window.addEventListener("keydown", (keyboardEvent) => {
+        if (keyboardEvent.repeat && keyboardEvent.code === "Space") {
+          return;
+        }
+        switch (keyboardEvent.key) {
+          case "r":
+          case "R":
+            exports.wasm_reset();
+            break;
+          case " ":
+            keyboardEvent.preventDefault();
+            exports.wasm_pointer_down(
+              Math.floor(gridWidth * 0.8),
+              Math.floor(gridHeight * 0.5)
+            );
+            break;
+          case "w":
+          case "W":
+            exports.wasm_aim_delta(0.0, 0.04);
+            break;
+          case "s":
+          case "S":
+            exports.wasm_aim_delta(0.0, -0.04);
+            break;
+          case "a":
+          case "A":
+            exports.wasm_aim_delta(0.05, 0.0);
+            break;
+          case "d":
+          case "D":
+            exports.wasm_aim_delta(-0.05, 0.0);
+            break;
+        }
+      });
+
+      window.addEventListener("keyup", (keyboardEvent) => {
+        if (keyboardEvent.key === " ") {
+          exports.wasm_pointer_up();
+        }
+      });
+
+      function animationFrame(currentTime) {
+        const deltaSeconds = Math.min(0.1, (currentTime - previousFrameTime) / 1000);
+        previousFrameTime = currentTime;
+        exports.wasm_tick(deltaSeconds);
+
+        const byteLength = exports.wasm_render_frame();
+        const bytePointer = exports.wasm_frame_ptr();
+        const frameBytes = new Uint8Array(exports.memory.buffer, bytePointer, byteLength);
+        const ansiText = utf8Decoder.decode(frameBytes);
+
+        drawAnsiFrameOnCanvas(canvasContext, ansiText, gridWidth, gridHeight);
+        requestAnimationFrame(animationFrame);
+      }
+
+      requestAnimationFrame(animationFrame);
+    }
+
+    startGame();
+  </script>
+</body>
+</html>
