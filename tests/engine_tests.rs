@@ -1,7 +1,8 @@
 use the_hunter::assets::render_frame;
 use the_hunter::engine::{
-    comic_shake, launch_velocity, project_iso, score_target_hit, wind_at, ArcherPose, GameState,
-    GridConfig, LevelConfig, TargetConfig, TargetRing, Vec3, WindConfig, WindPattern,
+    arrow_screen_angle, comic_shake, launch_velocity, project_iso, score_target_hit, wind_at,
+    ArcherPose, Arrow, GameState, GridConfig, LevelConfig, TargetConfig, TargetRing, Vec3,
+    WindConfig, WindPattern,
 };
 use the_hunter::wasm::{
     wasm_aim_delta, wasm_frame_ptr, wasm_grid_height, wasm_grid_width, wasm_init,
@@ -319,4 +320,29 @@ fn native_and_wasm_renderers_produce_identical_frames_with_arrow() {
         native_frame_output, wasm_frame_output,
         "native (.exe) and WASM (web) renderers must produce identical frames"
     );
+}
+
+#[test]
+fn arrow_screen_angle_tracks_climb_apex_and_descent() {
+    let grid_config = GridConfig::default();
+    let climbing_arrow = Arrow {
+        pos: Vec3::new(4.0, 0.0, 1.5),
+        vel: Vec3::new(18.0, 0.0, 12.0),
+    };
+    let apex_arrow = Arrow {
+        pos: Vec3::new(8.0, 0.0, 3.0),
+        vel: Vec3::new(18.0, 0.0, 0.0),
+    };
+    let falling_arrow = Arrow {
+        pos: Vec3::new(12.0, 0.0, 2.0),
+        vel: Vec3::new(18.0, 0.0, -12.0),
+    };
+
+    let climbing_angle = arrow_screen_angle(&climbing_arrow, &grid_config);
+    let apex_angle = arrow_screen_angle(&apex_arrow, &grid_config);
+    let falling_angle = arrow_screen_angle(&falling_arrow, &grid_config);
+
+    // On screen, y grows downward: climbing is negative angle, falling is positive angle.
+    assert!(climbing_angle < apex_angle);
+    assert!(falling_angle > apex_angle);
 }

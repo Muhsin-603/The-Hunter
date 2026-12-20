@@ -401,6 +401,21 @@ pub fn project_iso(world_position: Vec3, grid: &GridConfig) -> (i32, i32) {
     (projected_column.round() as i32, projected_row.round() as i32)
 }
 
+/// Computes the arrow's projected screen-space angle in radians (`0` = right, negative = up, positive = down).
+pub fn arrow_screen_angle(arrow: &Arrow, grid: &GridConfig) -> f32 {
+    let sample_step_seconds = 0.05;
+    let next_world_position = Vec3::new(
+        arrow.pos.x + arrow.vel.x * sample_step_seconds,
+        arrow.pos.y + arrow.vel.y * sample_step_seconds,
+        arrow.pos.z + arrow.vel.z * sample_step_seconds,
+    );
+    let (current_column, current_row) = project_iso_f(arrow.pos, grid);
+    let (next_column, next_row) = project_iso_f(next_world_position, grid);
+    let screen_delta_x = next_column - current_column;
+    let screen_delta_y = next_row - current_row;
+    screen_delta_y.atan2(screen_delta_x)
+}
+
 /// Checks if an arrow segment `[previous_position, current_position]` crosses the target plane,
 /// returning `(points, hit_position)`.
 pub fn score_target_hit_pos(

@@ -1,7 +1,8 @@
 use std::fmt::Write;
 
 use crate::engine::{
-    comic_shake, project_iso, project_iso_f, wind_at, ArcherPose, GameState, GridConfig, Vec3,
+    arrow_screen_angle, comic_shake, project_iso, project_iso_f, wind_at, ArcherPose, GameState,
+    GridConfig, Vec3,
 };
 
 #[path = "sixel_sprites.rs"]
@@ -127,6 +128,30 @@ impl MixedCanvas {
                 }
             }
         }
+    }
+
+    fn set_halfblock_pixel(&mut self, pixel_x: i32, pixel_y: i32, pixel_color: RgbColor) {
+        if pixel_x < 0 || pixel_y < 0 {
+            return;
+        }
+        let column = pixel_x as usize;
+        let row = (pixel_y / 2) as usize;
+        let is_bottom_half = (pixel_y % 2) == 1;
+        if column >= self.width || row >= self.height {
+            return;
+        }
+        let cell_index = row * self.width + column;
+        let (existing_top, existing_bottom) = match self.overlay_cells[cell_index] {
+            Some(('\u{2580}', top_color, bottom_color)) => (Some(top_color), bottom_color),
+            Some(('\u{2584}', bottom_color, _)) => (None, Some(bottom_color)),
+            _ => (None, None),
+        };
+        let (next_top, next_bottom) = if is_bottom_half {
+            (existing_top, Some(pixel_color))
+        } else {
+            (Some(pixel_color), existing_bottom)
+        };
+        self.set_halfblock_color(column as i32, row as i32, next_top, next_bottom);
     }
 
     fn write_str(&mut self, start_column: i32, row: i32, text: &str, luminance: u8) {
@@ -420,13 +445,62 @@ fn draw_flying_arrow(canvas: &mut MixedCanvas, game_state: &GameState) {
         canvas.set_dot(shadow_dot_x, shadow_dot_y, 75);
     }
     if let Some(active_arrow) = game_state.arrow {
-        let (arrow_column, arrow_row) = project_iso(active_arrow.pos, grid);
-        draw_color_halfblock_sprite(
-            canvas,
-            arrow_column - 5,
-            arrow_row - 1,
-            &sixel_sprites::HB_ARROW,
-        );
+        let (center_column, center_row) = project_iso_f(active_arrow.pos, grid);
+        let center_pixel_x = center_column;
+        let center_pixel_y = center_row * 2.0;
+
+        // Rotate arrow shaft to match its live projected velocity vector (climb/apex/descent)
+        let flight_angle = arrow_screen_angle(&active_arrow, grid);
+        let tangent_x = flight_angle.cos();
+        let tangent_y = flight_angle.sin();
+        let normal_x = -tangent_y;
+        let normal_y = tangent_x;
+
+        // Subtle power-based shaft flex (archer's paradox) scaled by current speed ratio
+        let current_speed = (active_arrow.vel.x.powi(2)
+            + active_arrow.vel.y.powi(2)
+            + active_arrow.vel.z.powi(2))
+        .sqrt();
+        let speed_ratio = (current_speed / game_state.config.max_speed.max(1.0)).clamp(0.0, 1.0);
+        let flex_wave = (game_state.time * 28.0).sin() * speed_ratio * 0.9;
+
+        for step_index in -6..=3_i32 {
+            let shaft_offset = step_index as f32;
+            let arch_factor = (1.0 - (shaft_offset / 5.0).powi(2)).max(0.0);
+            let bend_offset = flex_wave * arch_factor;
+
+            let pixel_x =
+                (center_pixel_x + tangent_x * shaft_offset + normal_x * bend_offset).round() as i32;
+            let pixel_y =
+                (center_pixel_y + tangent_y * shaft_offset + normal_y * bend_offset).round() as i32;
+
+            let segment_color: RgbColor = match step_index {
+                -6 => (168, 140, 104), // Tail nock
+                -5 => (124, 94, 64),   // Fletching wrap
+                -4 => (158, 118, 82),  // Wood shaft highlight
+                -3..=-1 => (138, 98, 64),
+                0 => (128, 90, 56),
+                1 => (182, 190, 198), // Steel collar
+                2 => (234, 240, 245), // Broadhead blade
+                _ => (255, 255, 255), // Sharp tip
+            };
+            canvas.set_halfblock_pixel(pixel_x, pixel_y, segment_color);
+
+            // Thin angled feather fletching wings at the tail
+            if step_index == -5 {
+                for wing_side in [-1.0_f32, 1.0_f32] {
+                    let wing_x = (center_pixel_x
+                        + tangent_x * shaft_offset
+                        + normal_x * (bend_offset + wing_side))
+                        .round() as i32;
+                    let wing_y = (center_pixel_y
+                        + tangent_y * shaft_offset
+                        + normal_y * (bend_offset + wing_side))
+                        .round() as i32;
+                    canvas.set_halfblock_pixel(wing_x, wing_y, (146, 118, 86));
+                }
+            }
+        }
     }
 }
 

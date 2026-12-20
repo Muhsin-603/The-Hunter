@@ -109,6 +109,9 @@
 | Direct Touch | Tap/drag anywhere on canvas, release to fire |
 | Customize Joystick | Tap `⚙` (top-right) to toggle, resize (`80–200px`), move anywhere, or reset layout |
 
+> [!TIP]
+> For the best aiming experience on mobile, use the joystick to draw and charge the bow while tapping directly on the range to set where you want the arrow to land.
+
 ---
 
 ## Project Structure
