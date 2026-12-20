@@ -8,3 +8,4 @@ Follow [architecture/lvl-1-arch.md](architecture/lvl-1-arch.md) and [GEMINI.md](
 3. Render each frame into a single pre-allocated `String` and flush once per tick in `src/main.rs`.
 4. Verify `cargo test` and `cargo build --release` after changes, and keep an eye on release `.exe` size.
 5. **Mandatory:** Use clearly defined, descriptive English variable names so every variable identifies its exact use and the code reads simply like English.
+6. **Mandatory:** Always keep `standalone/the-hunter.exe` (copied from `target/release/the-hunter.exe`) updated in `standalone/` alongside `standalone/the-hunter.html`.

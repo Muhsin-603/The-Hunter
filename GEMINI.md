@@ -15,3 +15,4 @@
 - Test: `cargo test`
 - Run: `cargo run`
 - Release build (size-optimized): `cargo build --release`
+- **Standalone folder (Mandatory):** Keep both `standalone/the-hunter.html` and `standalone/the-hunter.exe` (copied from `target/release/the-hunter.exe`) updated in `standalone/` after builds.
