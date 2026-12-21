@@ -1223,8 +1223,13 @@ fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
     );
 }
 
-/// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD in one atomic frame.
-pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
+/// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD in one atomic frame,
+/// optionally drawing terminal pause/round-over modals (suppressed on web where HTML overlays render them).
+pub fn render_frame_with_modals(
+    game_state: &GameState,
+    frame_output: &mut String,
+    draw_modals: bool,
+) {
     frame_output.clear();
     let grid = &game_state.config.grid;
     let mut canvas = MixedCanvas::new(grid.width, grid.height);
@@ -1242,12 +1247,19 @@ pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
             draw_archer(&mut canvas, game_state);
             draw_flying_arrow(&mut canvas, game_state);
             draw_hud(&mut canvas, game_state);
-            if game_state.screen == AppScreen::Paused {
-                draw_pause_menu(&mut canvas, game_state);
-            } else if game_state.round_over {
-                draw_round_over_menu(&mut canvas, game_state);
+            if draw_modals {
+                if game_state.screen == AppScreen::Paused {
+                    draw_pause_menu(&mut canvas, game_state);
+                } else if game_state.round_over {
+                    draw_round_over_menu(&mut canvas, game_state);
+                }
             }
         }
     }
     encode_mixed_ansi(&canvas, frame_output);
+}
+
+/// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD + modals in one atomic frame.
+pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
+    render_frame_with_modals(game_state, frame_output, true);
 }

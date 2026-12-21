@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use crate::assets::render_frame;
+use crate::assets::render_frame_with_modals;
 use crate::engine::{AppScreen, GameState};
 use crate::levels::LevelConfig;
 
@@ -148,7 +148,7 @@ pub extern "C" fn wasm_render_frame() -> usize {
         WASM_FRAME_BUFFER.with(|buffer_cell| {
             let game_state = state_cell.borrow();
             let mut frame_buffer = buffer_cell.borrow_mut();
-            render_frame(&game_state, &mut frame_buffer);
+            render_frame_with_modals(&game_state, &mut frame_buffer, false);
             frame_buffer.len()
         })
     })

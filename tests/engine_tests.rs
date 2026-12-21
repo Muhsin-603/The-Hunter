@@ -755,7 +755,7 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     }
     assert_eq!(round_over_button_rects(&grid, false).len(), 3);
 
-    // Web UI exposes the same pause & round-over options
+    // Web UI exposes the same pause & round-over options without duplicate green primary class
     let web_index_html =
         std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
     for expected in [
@@ -772,4 +772,24 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
             "web/index.html missing {expected}"
         );
     }
+    assert!(
+        !web_index_html.contains("class=\"modal-btn primary\""),
+        "modal buttons must use .selected only so two buttons are never highlighted green"
+    );
+
+    // WASM renderer must suppress ASCII pause/round-over modals so HTML overlays never overlap them
+    wasm_init();
+    wasm_load_level(0);
+    for _ in 0..160 {
+        wasm_tick(0.1);
+    }
+    assert_eq!(wasm_is_round_over(), 1);
+    let wasm_len = wasm_render_frame();
+    let wasm_bytes = unsafe { std::slice::from_raw_parts(wasm_frame_ptr(), wasm_len) };
+    let wasm_frame =
+        std::str::from_utf8(wasm_bytes).expect("WASM frame output must be valid UTF-8");
+    assert!(
+        !wasm_frame.contains("ROUND OVER"),
+        "WASM canvas frame must not render duplicate ASCII ROUND OVER modal behind HTML overlay"
+    );
 }
