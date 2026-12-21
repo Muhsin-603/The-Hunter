@@ -1,3 +1,7 @@
+use crate::levels::{
+    available_levels, GridConfig, LevelConfig, TargetConfig, TargetMotion, WindConfig, WindPattern,
+};
+
 /// 3D world vector (`x`: downrange, `y`: lateral, `z`: vertical height).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Vec3 {
@@ -12,109 +16,10 @@ impl Vec3 {
     }
 }
 
-/// Terminal grid dimensions (adjustable per level or future resize).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GridConfig {
-    pub width: usize,
-    pub height: usize,
-}
-
-impl Default for GridConfig {
-    fn default() -> Self {
-        Self {
-            width: 120,
-            height: 30,
-        }
-    }
-}
-
-/// Per-level shifting wind behavior.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum WindPattern {
-    Sine { frequency: f32 },
-    Gust { period: f32, duty: f32 },
-}
-
-/// Configurable wind intensity and shift pattern.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WindConfig {
-    pub base_x: f32,
-    pub base_y: f32,
-    pub amplitude_x: f32,
-    pub amplitude_y: f32,
-    pub pattern: WindPattern,
-}
-
-/// Concentric target ring (ordered inner-to-outer).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TargetRing {
-    pub radius: f32,
-    pub points: u32,
-}
-
-/// Round target placement and ring scoring table.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TargetConfig {
-    pub pos: Vec3,
-    pub rings: [TargetRing; 3],
-}
-
-/// Complete data-driven level configuration.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LevelConfig {
-    pub grid: GridConfig,
-    pub max_arrows: u32,
-    pub archer_pos: Vec3,
-    pub target: TargetConfig,
-    pub wind: WindConfig,
-    pub gravity: f32,
-    pub max_speed: f32,
-    pub charge_rate: f32,
-    pub max_hold_seconds: f32,
-}
-
-impl LevelConfig {
-    /// Default Level 1 setup (120x30 grid, 5 arrows, gentle sine-shifting crosswind).
-    pub fn level_1() -> Self {
-        Self {
-            grid: GridConfig::default(),
-            max_arrows: 5,
-            archer_pos: Vec3::new(0.0, 0.0, 0.8),
-            target: TargetConfig {
-                pos: Vec3::new(16.0, 0.0, 1.5),
-                rings: [
-                    TargetRing {
-                        radius: 0.45,
-                        points: 10,
-                    },
-                    TargetRing {
-                        radius: 0.95,
-                        points: 5,
-                    },
-                    TargetRing {
-                        radius: 1.45,
-                        points: 2,
-                    },
-                ],
-            },
-            wind: WindConfig {
-                base_x: 0.0,
-                base_y: 0.3,
-                amplitude_x: 0.4,
-                amplitude_y: 1.6,
-                pattern: WindPattern::Sine { frequency: 0.7 },
-            },
-            gravity: 9.8,
-            max_speed: 30.0,
-            charge_rate: 0.85,
-            max_hold_seconds: 3.0,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppScreen {
     StartMenu,
+    LevelSelect,
     Settings,
     Playing,
 }
@@ -135,6 +40,7 @@ pub struct Arrow {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StuckArrow {
     pub pos: Vec3,
+    pub local_offset: Vec3,
     pub angle: f32,
 }
 
@@ -154,6 +60,7 @@ pub struct GameState {
     pub trail: Vec<Vec3>,
     pub stuck_arrows: Vec<StuckArrow>,
     pub time: f32,
+    pub round_time_remaining: f32,
     pub round_over: bool,
     pub screen: AppScreen,
     pub menu_index: usize,
@@ -177,6 +84,7 @@ impl GameState {
             trail: Vec::with_capacity(24),
             stuck_arrows: Vec::with_capacity(config.max_arrows as usize),
             time: 0.0,
+            round_time_remaining: config.round_duration_seconds,
             round_over: false,
             screen: AppScreen::Playing,
             menu_index: 0,
@@ -185,21 +93,28 @@ impl GameState {
     }
 
     pub fn menu_prev(&mut self) {
-        let item_count = if self.screen == AppScreen::Settings {
-            2
-        } else {
-            3
+        let item_count = match self.screen {
+            AppScreen::LevelSelect => available_levels().len() + 1,
+            AppScreen::Settings => 2,
+            _ => 3,
         };
         self.menu_index = (self.menu_index + item_count - 1) % item_count;
     }
 
     pub fn menu_next(&mut self) {
-        let item_count = if self.screen == AppScreen::Settings {
-            2
-        } else {
-            3
+        let item_count = match self.screen {
+            AppScreen::LevelSelect => available_levels().len() + 1,
+            AppScreen::Settings => 2,
+            _ => 3,
         };
         self.menu_index = (self.menu_index + 1) % item_count;
+    }
+
+    pub fn load_level(&mut self, level_config: LevelConfig) {
+        let show_aim_arc = self.show_aim_arc;
+        *self = Self::new(level_config);
+        self.show_aim_arc = show_aim_arc;
+        self.screen = AppScreen::Playing;
     }
 
     pub fn archer_pose(&self) -> ArcherPose {
@@ -224,6 +139,10 @@ impl GameState {
         self.pitch = (self.pitch + pitch_delta).clamp(-0.2, 0.75);
     }
 
+    pub fn current_target_pos(&self) -> Vec3 {
+        target_position_at(&self.config.target, self.time)
+    }
+
     /// Maps mouse cursor `(cursor_column, cursor_row)` directly onto the target plane.
     pub fn aim_from_cursor(&mut self, cursor_column: u16, cursor_row: u16) {
         let width_scale = self.config.grid.width as f32 / 120.0;
@@ -232,7 +151,7 @@ impl GameState {
         let origin_column = self.config.grid.width as f32 * 0.16;
         let origin_row = self.config.grid.height as f32 * 0.56;
 
-        let target_downrange_x = self.config.target.pos.x;
+        let target_downrange_x = self.current_target_pos().x;
         let aim_lateral_y =
             target_downrange_x - (cursor_column as f32 - origin_column) / (5.0 * projection_scale);
         let aim_height_z = (origin_row
@@ -288,6 +207,15 @@ impl GameState {
         if self.recoil_timer > 0.0 {
             self.recoil_timer = (self.recoil_timer - delta_seconds).max(0.0);
         }
+        if self.screen == AppScreen::Playing && !self.round_over {
+            self.round_time_remaining = (self.round_time_remaining - delta_seconds).max(0.0);
+            if self.round_time_remaining <= 0.0 {
+                self.round_over = true;
+                self.charging = false;
+                self.power = 0.0;
+                return;
+            }
+        }
         if self.charging {
             let drain_multiplier = 0.6 + 0.8 * self.power;
             let hold_duration = self.config.max_hold_seconds.max(0.1);
@@ -313,14 +241,21 @@ impl GameState {
             }
             self.trail.push(active_arrow.pos);
 
+            let mut active_target = self.config.target;
+            active_target.pos = self.current_target_pos();
             if let Some((hit_points, hit_position)) =
-                score_target_hit_pos(previous_position, active_arrow.pos, &self.config.target)
+                score_target_hit_pos(previous_position, active_arrow.pos, &active_target)
             {
                 let impact_angle = arrow_screen_angle(&active_arrow, &self.config.grid);
                 self.score += hit_points;
                 self.last_hit = Some(hit_points);
                 self.stuck_arrows.push(StuckArrow {
                     pos: hit_position,
+                    local_offset: Vec3::new(
+                        hit_position.x - active_target.pos.x,
+                        hit_position.y - active_target.pos.y,
+                        hit_position.z - active_target.pos.z,
+                    ),
                     angle: impact_angle,
                 });
                 self.arrow = None;
@@ -328,7 +263,7 @@ impl GameState {
                     self.round_over = true;
                 }
             } else if active_arrow.pos.z <= 0.0
-                || active_arrow.pos.x > self.config.target.pos.x + 4.0
+                || active_arrow.pos.x > active_target.pos.x + 4.0
             {
                 self.last_hit = Some(0);
                 self.arrow = None;
@@ -354,6 +289,8 @@ impl GameState {
         let current_wind = wind_at(&self.config.wind, self.time);
         let simulation_step_seconds = 0.035;
         let mut arc_points = Vec::with_capacity(step_count);
+        let mut active_target = self.config.target;
+        active_target.pos = self.current_target_pos();
         for _ in 0..step_count {
             let previous_position = simulated_arrow.pos;
             step_arrow(
@@ -365,7 +302,7 @@ impl GameState {
             if let Some((hit_points, hit_position)) = score_target_hit_pos(
                 previous_position,
                 simulated_arrow.pos,
-                &self.config.target,
+                &active_target,
             ) {
                 arc_points.push(hit_position);
                 return (arc_points, Some((hit_points, hit_position)), None);
@@ -376,7 +313,7 @@ impl GameState {
                 arc_points.push(ground_landing_position);
                 return (arc_points, None, Some(ground_landing_position));
             }
-            if simulated_arrow.pos.x > self.config.target.pos.x + 2.0 {
+            if simulated_arrow.pos.x > active_target.pos.x + 2.0 {
                 break;
             }
             arc_points.push(simulated_arrow.pos);
@@ -391,6 +328,34 @@ impl GameState {
 
     pub fn reset(&mut self) {
         *self = Self::new(self.config);
+    }
+}
+
+/// Constant-slope triangle wave in `[-1.0, 1.0]` with period `4.0`.
+fn triangle_wave(phase: f32) -> f32 {
+    let wrapped_phase = phase.rem_euclid(4.0);
+    if wrapped_phase < 1.0 {
+        wrapped_phase
+    } else if wrapped_phase < 3.0 {
+        2.0 - wrapped_phase
+    } else {
+        wrapped_phase - 4.0
+    }
+}
+
+/// Evaluates the target's world center at `elapsed_seconds` according to its motion pattern.
+pub fn target_position_at(target: &TargetConfig, elapsed_seconds: f32) -> Vec3 {
+    match target.motion {
+        TargetMotion::Static => target.pos,
+        TargetMotion::FloatingPatrol {
+            speed,
+            amplitude_y,
+            amplitude_z,
+        } => Vec3::new(
+            target.pos.x,
+            target.pos.y + triangle_wave(elapsed_seconds * speed * 0.5) * amplitude_y,
+            target.pos.z + triangle_wave(elapsed_seconds * speed) * amplitude_z,
+        ),
     }
 }
 

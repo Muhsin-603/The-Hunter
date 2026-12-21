@@ -2,8 +2,9 @@ use std::fmt::Write;
 
 use crate::engine::{
     arrow_screen_angle, comic_shake, project_iso, project_iso_f, wind_at, AppScreen, ArcherPose,
-    GameState, GridConfig, Vec3,
+    GameState, Vec3,
 };
+use crate::levels::{available_levels, GridConfig, TargetSprite};
 
 #[path = "sixel_sprites.rs"]
 mod sixel_sprites;
@@ -285,28 +286,44 @@ fn draw_background_and_ground(canvas: &mut MixedCanvas, game_state: &GameState) 
 
 fn draw_target(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
-    let target_position = game_state.config.target.pos;
+    let target_position = game_state.current_target_pos();
     let (target_column, target_row) = project_iso(target_position, grid);
     let (stand_base_x, stand_base_y) =
         project_dot(Vec3::new(target_position.x, target_position.y, 0.0), grid);
 
-    // Ground shadow under tripod stand
-    canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 14, 3);
+    match game_state.config.target.sprite {
+        TargetSprite::Standing => {
+            canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 14, 3);
+            // Baked 3/4 target sprite aligned so red bullseye centroid (col 6, row 4) sits on target_pos
+            draw_color_halfblock_sprite(
+                canvas,
+                target_column - 6,
+                target_row - 4,
+                &sixel_sprites::HB_TARGET,
+            );
+        }
+        TargetSprite::Floating => {
+            canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 10, 2);
+            // Baked floating target sprite aligned so yellow bullseye centroid (col 7, row 5) sits on target_pos
+            draw_color_halfblock_sprite(
+                canvas,
+                target_column - 7,
+                target_row - 5,
+                &sixel_sprites::HB_TARGET_FLOATING,
+            );
+        }
+    }
 
-    // Baked 3/4 target sprite aligned so red bullseye centroid (col 6, row 4) sits on target_pos
-    draw_color_halfblock_sprite(
-        canvas,
-        target_column - 6,
-        target_row - 4,
-        &sixel_sprites::HB_TARGET,
-    );
-
-    // Stuck arrows embedded in target face using the exact same rotated arrow look
+    // Stuck arrows embedded in target face move together with the target
     for stuck_arrow in &game_state.stuck_arrows {
-        // Offset anchor back by ~3 px along impact vector so the arrowhead tip embeds at hit pos
+        let embedded_world_position = Vec3::new(
+            target_position.x + stuck_arrow.local_offset.x,
+            target_position.y + stuck_arrow.local_offset.y,
+            target_position.z + stuck_arrow.local_offset.z,
+        );
         draw_rotated_arrow(
             canvas,
-            stuck_arrow.pos,
+            embedded_world_position,
             grid,
             stuck_arrow.angle,
             0.0,
@@ -530,6 +547,71 @@ fn interpolate_rgb_color(start_color: RgbColor, end_color: RgbColor, factor: f32
         (start_color.2 as f32 + (end_color.2 as f32 - start_color.2 as f32) * clamped_factor)
             .round() as u8,
     )
+}
+
+fn draw_round_clock(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let clock_center_x = canvas.dot_width as i32 / 2;
+    let clock_center_y = 20; // Top center, slightly down below row 0 HUD
+    let clock_radius = 10.0_f32;
+    let duration_seconds = game_state.config.round_duration_seconds.max(0.1);
+    let remaining_fraction = (game_state.round_time_remaining / duration_seconds).clamp(0.0, 1.0);
+    let elapsed_angle = (1.0 - remaining_fraction) * std::f32::consts::TAU;
+
+    for offset_y in -11..=11_i32 {
+        for offset_x in -11..=11_i32 {
+            let dot_x = clock_center_x + offset_x;
+            let dot_y = clock_center_y + offset_y;
+            let distance = ((offset_x * offset_x + offset_y * offset_y) as f32).sqrt();
+
+            // Outer clock ring bezel
+            if (distance - clock_radius).abs() <= 0.7 {
+                canvas.set_dot(dot_x, dot_y, 215);
+            } else if distance < clock_radius - 1.1 {
+                // Angle clockwise from 12 o'clock in [0, TAU)
+                let raw_angle = (offset_y as f32).atan2(offset_x as f32) + std::f32::consts::FRAC_PI_2;
+                let clockwise_angle = if raw_angle < 0.0 {
+                    raw_angle + std::f32::consts::TAU
+                } else {
+                    raw_angle
+                };
+
+                // Filled sector starts full and shrinks clockwise as time runs down
+                if clockwise_angle >= elapsed_angle {
+                    if (offset_x + offset_y) & 1 == 0 {
+                        canvas.set_dot(dot_x, dot_y, 92);
+                    } else {
+                        canvas.set_dot(dot_x, dot_y, 62);
+                    }
+                }
+            }
+        }
+    }
+
+    // Cardinal 12, 3, 6, 9 dial ticks
+    canvas.set_dot(clock_center_x, clock_center_y - 9, 255);
+    canvas.set_dot(clock_center_x + 9, clock_center_y, 255);
+    canvas.set_dot(clock_center_x, clock_center_y + 9, 255);
+    canvas.set_dot(clock_center_x - 9, clock_center_y, 255);
+
+    // Sweeping hand pointing at the current countdown angle from 12 o'clock
+    let hand_angle = -std::f32::consts::FRAC_PI_2 + elapsed_angle;
+    let hand_end_x = clock_center_x + (hand_angle.cos() * (clock_radius - 2.0)).round() as i32;
+    let hand_end_y = clock_center_y + (hand_angle.sin() * (clock_radius - 2.0)).round() as i32;
+    canvas.draw_line_dot(clock_center_x, clock_center_y, hand_end_x, hand_end_y, 255);
+    canvas.set_dot(clock_center_x, clock_center_y, 255);
+
+    // Seconds label directly underneath the clock face
+    let seconds_label = format!("{:>2}s", game_state.round_time_remaining.ceil() as u32);
+    let label_column = (canvas.width as i32 - seconds_label.len() as i32) / 2;
+    let label_row = (clock_center_y + clock_radius as i32 + 2) / 4;
+    let label_color = if game_state.round_time_remaining <= 5.0 {
+        (248, 224, 176)
+    } else {
+        (225, 232, 238)
+    };
+    for (char_offset, character) in seconds_label.chars().enumerate() {
+        canvas.set_char_color(label_column + char_offset as i32, label_row, character, label_color);
+    }
 }
 
 fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
@@ -770,6 +852,48 @@ fn draw_start_screen(canvas: &mut MixedCanvas, menu_index: usize) {
     );
 }
 
+fn draw_level_select_screen(canvas: &mut MixedCanvas, menu_index: usize) {
+    draw_fullscreen_frame(canvas, "LEVEL SELECT");
+    let height = canvas.height as i32;
+    let center_row = height / 2;
+    let border_color: RgbColor = (78, 84, 92);
+    let accent_green: RgbColor = (125, 168, 104);
+    let bright_white: RgbColor = (242, 246, 250);
+    let muted_gray: RgbColor = (138, 146, 154);
+
+    draw_centered_text(canvas, center_row - 5, "S E L E C T   L E V E L", bright_white);
+    draw_centered_text(canvas, center_row - 4, "------------------------", border_color);
+
+    let levels = available_levels();
+    for (level_index, level_entry) in levels.iter().enumerate() {
+        let item_row = center_row - 1 + (level_index as i32 * 2);
+        let item_label = format!("[ {} ]", level_entry.label);
+        if menu_index == level_index {
+            let selected_text = format!(">  {item_label}  <");
+            draw_centered_text(canvas, item_row, &selected_text, accent_green);
+        } else {
+            draw_centered_text(canvas, item_row, &item_label, (186, 194, 202));
+        }
+    }
+
+    let back_index = levels.len();
+    let back_row = center_row + 2 + ((levels.len().saturating_sub(1)) as i32 * 2);
+    let back_label = "[ BACK ]";
+    if menu_index == back_index {
+        let selected_text = format!(">  {back_label}  <");
+        draw_centered_text(canvas, back_row, &selected_text, accent_green);
+    } else {
+        draw_centered_text(canvas, back_row, back_label, (186, 194, 202));
+    }
+
+    draw_centered_text(
+        canvas,
+        height - 3,
+        "ARROWS / WASD: NAVIGATE   |   ENTER / SPACE / CLICK: SELECT   |   ESC: BACK",
+        muted_gray,
+    );
+}
+
 fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
     draw_fullscreen_frame(canvas, "SETTINGS");
     let height = canvas.height as i32;
@@ -819,9 +943,11 @@ pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
 
     match game_state.screen {
         AppScreen::StartMenu => draw_start_screen(&mut canvas, game_state.menu_index),
+        AppScreen::LevelSelect => draw_level_select_screen(&mut canvas, game_state.menu_index),
         AppScreen::Settings => draw_settings_screen(&mut canvas, game_state),
         AppScreen::Playing => {
             draw_background_and_ground(&mut canvas, game_state);
+            draw_round_clock(&mut canvas, game_state);
             draw_target(&mut canvas, game_state);
             draw_archer(&mut canvas, game_state);
             draw_flying_arrow(&mut canvas, game_state);

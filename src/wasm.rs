@@ -1,7 +1,8 @@
 use std::cell::RefCell;
 
 use crate::assets::render_frame;
-use crate::engine::{GameState, LevelConfig};
+use crate::engine::GameState;
+use crate::levels::{level_by_index, LevelConfig};
 
 thread_local! {
     static WASM_GAME_STATE: RefCell<GameState> =
@@ -15,6 +16,15 @@ pub extern "C" fn wasm_init() {
     WASM_GAME_STATE.with(|state_cell| {
         *state_cell.borrow_mut() = GameState::new(LevelConfig::level_1());
     });
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_load_level(level_index: u32) {
+    if let Some(level_config) = level_by_index(level_index as usize) {
+        WASM_GAME_STATE.with(|state_cell| {
+            state_cell.borrow_mut().load_level(level_config);
+        });
+    }
 }
 
 #[no_mangle]

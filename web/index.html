@@ -320,8 +320,8 @@
       z-index: 60;
     }
 
-    /* Fullscreen aesthetic terminal start screen */
-    #start-screen {
+    /* Fullscreen aesthetic terminal start & level-select screens */
+    #start-screen, #level-select-screen {
       position: fixed;
       inset: 0;
       display: flex;
@@ -335,8 +335,8 @@
         max(14px, env(safe-area-inset-bottom))
         max(14px, env(safe-area-inset-left));
     }
-    #start-screen.hidden { display: none; }
-    #start-card {
+    #start-screen.hidden, #level-select-screen.hidden { display: none; }
+    #start-card, #level-select-card {
       width: 100%;
       height: 100%;
       border: 1px solid #4e545c;
@@ -347,7 +347,7 @@
       justify-content: space-between;
       text-align: center;
     }
-    #start-meta {
+    #start-meta, #level-select-meta {
       width: 100%;
       display: flex;
       justify-content: space-between;
@@ -355,7 +355,7 @@
       letter-spacing: 0.12em;
       color: var(--text-muted);
     }
-    #start-center {
+    #start-center, #level-select-center {
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -370,14 +370,14 @@
       white-space: pre;
       margin-bottom: 4px;
     }
-    #start-title {
+    #start-title, #level-select-title {
       font-size: clamp(24px, 5vw, 38px);
       font-weight: 700;
       letter-spacing: 0.28em;
       color: var(--text-main);
       padding-left: 0.28em;
     }
-    #start-subtitle {
+    #start-subtitle, #level-select-subtitle {
       font-size: 11px;
       letter-spacing: 0.2em;
       color: var(--text-muted);
@@ -385,7 +385,7 @@
       border-top: 1px solid #4e545c;
       padding-top: 8px;
     }
-    #start-actions {
+    #start-actions, #level-select-actions {
       display: flex;
       flex-direction: row;
       gap: 10px;
@@ -418,7 +418,7 @@
       color: #0c0c0e;
       border-color: var(--accent-green);
     }
-    #start-hint {
+    #start-hint, #level-select-hint {
       font-size: 10px;
       color: var(--text-muted);
       letter-spacing: 0.1em;
@@ -458,6 +458,25 @@
           </div>
         </div>
         <div id="start-hint">AIM  •  HOLD TO DRAW  •  RELEASE TO FIRE</div>
+      </div>
+    </div>
+
+    <div id="level-select-screen" class="hidden" role="dialog" aria-label="Select level">
+      <div id="level-select-card">
+        <div id="level-select-meta">
+          <span>v0.1.0</span>
+          <span>LEVEL SELECT</span>
+        </div>
+        <div id="level-select-center">
+          <div id="level-select-title">SELECT LEVEL</div>
+          <div id="level-select-subtitle">CHOOSE A RANGE</div>
+          <div id="level-select-actions">
+            <button id="level-1-button" class="start-btn primary" type="button">[ LEVEL 1 ]</button>
+            <button id="level-2-button" class="start-btn" type="button">[ LEVEL 2 ]</button>
+            <button id="level-back-button" class="start-btn" type="button">[ BACK ]</button>
+          </div>
+        </div>
+        <div id="level-select-hint">ARROWS / WASD: NAVIGATE  •  ENTER / TAP: SELECT  •  ESC: BACK</div>
       </div>
     </div>
 
@@ -685,6 +704,10 @@
       const startScreen = document.getElementById("start-screen");
       const startGameButton = document.getElementById("start-game-button");
       const startSettingsButton = document.getElementById("start-settings-button");
+      const levelSelectScreen = document.getElementById("level-select-screen");
+      const level1Button = document.getElementById("level-1-button");
+      const level2Button = document.getElementById("level-2-button");
+      const levelBackButton = document.getElementById("level-back-button");
       const topButtons = document.getElementById("top-buttons");
       const settingsButton = document.getElementById("settings-button");
       const settingsBackdrop = document.getElementById("settings-backdrop");
@@ -699,15 +722,24 @@
 
       let joystickSettings = loadJoystickSettings();
       let isGameStarted = false;
+      let isLevelSelectOpen = false;
       let startMenuSelectedIndex = 0;
       const startMenuButtons = [startGameButton, startSettingsButton];
+      let levelSelectSelectedIndex = 0;
+      const levelSelectButtons = [level1Button, level2Button, levelBackButton];
 
       function updateStartMenuSelection() {
         startMenuButtons.forEach((buttonElement, index) => {
           buttonElement.classList.toggle("selected", index === startMenuSelectedIndex);
         });
       }
+      function updateLevelSelectSelection() {
+        levelSelectButtons.forEach((buttonElement, index) => {
+          buttonElement.classList.toggle("selected", index === levelSelectSelectedIndex);
+        });
+      }
       updateStartMenuSelection();
+      updateLevelSelectSelection();
       let isSettingsOpen = false;
       let isMoveModeActive = false;
       let isDraggingJoystickBase = false;
@@ -721,7 +753,14 @@
         const showJoystickNow = joystickSettings.visible && (isGameStarted || isMoveModeActive);
         joystickBase.style.display = showJoystickNow ? "flex" : "none";
         topButtons.style.display = isGameStarted ? "flex" : "none";
-        startScreen.classList.toggle("hidden", isGameStarted || isSettingsOpen || isMoveModeActive);
+        startScreen.classList.toggle(
+          "hidden",
+          isGameStarted || isLevelSelectOpen || isSettingsOpen || isMoveModeActive
+        );
+        levelSelectScreen.classList.toggle(
+          "hidden",
+          isGameStarted || !isLevelSelectOpen || isSettingsOpen || isMoveModeActive
+        );
         joystickBase.style.width = `${joystickSettings.size}px`;
         joystickBase.style.height = `${joystickSettings.size}px`;
         joystickBase.style.left = `${joystickSettings.left}px`;
@@ -774,10 +813,36 @@
       applyJoystickLayout();
 
       startGameButton.addEventListener("click", () => {
+        isLevelSelectOpen = true;
+        levelSelectSelectedIndex = 0;
+        updateLevelSelectSelection();
+        isSettingsOpen = false;
+        isMoveModeActive = false;
+        applyJoystickLayout();
+      });
+
+      level1Button.addEventListener("click", () => {
+        isLevelSelectOpen = false;
         isGameStarted = true;
         isSettingsOpen = false;
         isMoveModeActive = false;
-        exports.wasm_reset();
+        exports.wasm_load_level(0);
+        applyJoystickLayout();
+      });
+
+      level2Button.addEventListener("click", () => {
+        isLevelSelectOpen = false;
+        isGameStarted = true;
+        isSettingsOpen = false;
+        isMoveModeActive = false;
+        exports.wasm_load_level(1);
+        applyJoystickLayout();
+      });
+
+      levelBackButton.addEventListener("click", () => {
+        isLevelSelectOpen = false;
+        startMenuSelectedIndex = 0;
+        updateStartMenuSelection();
         applyJoystickLayout();
       });
 
@@ -947,6 +1012,43 @@
       });
 
       window.addEventListener("keydown", (keyboardEvent) => {
+        if (!isGameStarted && isLevelSelectOpen && !isSettingsOpen && !isMoveModeActive) {
+          switch (keyboardEvent.key) {
+            case "Escape":
+              keyboardEvent.preventDefault();
+              levelBackButton.click();
+              break;
+            case "ArrowUp":
+            case "ArrowLeft":
+            case "w":
+            case "W":
+            case "a":
+            case "A":
+              keyboardEvent.preventDefault();
+              levelSelectSelectedIndex =
+                (levelSelectSelectedIndex + levelSelectButtons.length - 1) %
+                levelSelectButtons.length;
+              updateLevelSelectSelection();
+              break;
+            case "ArrowDown":
+            case "ArrowRight":
+            case "s":
+            case "S":
+            case "d":
+            case "D":
+              keyboardEvent.preventDefault();
+              levelSelectSelectedIndex =
+                (levelSelectSelectedIndex + 1) % levelSelectButtons.length;
+              updateLevelSelectSelection();
+              break;
+            case "Enter":
+            case " ":
+              keyboardEvent.preventDefault();
+              levelSelectButtons[levelSelectSelectedIndex].click();
+              break;
+          }
+          return;
+        }
         if (!isGameStarted && !isSettingsOpen && !isMoveModeActive) {
           switch (keyboardEvent.key) {
             case "ArrowUp":

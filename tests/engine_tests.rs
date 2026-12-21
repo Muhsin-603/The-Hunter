@@ -1,13 +1,16 @@
 use the_hunter::assets::render_frame;
 use the_hunter::engine::{
-    arrow_screen_angle, comic_shake, launch_velocity, project_iso, score_target_hit, wind_at,
-    AppScreen, ArcherPose, Arrow, GameState, GridConfig, LevelConfig, TargetConfig, TargetRing,
-    Vec3, WindConfig, WindPattern,
+    arrow_screen_angle, comic_shake, launch_velocity, project_iso, score_target_hit,
+    target_position_at, wind_at, AppScreen, ArcherPose, Arrow, GameState, Vec3,
+};
+use the_hunter::levels::{
+    available_levels, level_by_index, GridConfig, LevelConfig, TargetConfig, TargetMotion,
+    TargetRing, TargetSprite, WindConfig, WindPattern,
 };
 use the_hunter::wasm::{
     wasm_aim_delta, wasm_frame_ptr, wasm_grid_height, wasm_grid_width, wasm_init,
-    wasm_is_round_over, wasm_pointer_down, wasm_pointer_move, wasm_pointer_up, wasm_render_frame,
-    wasm_reset, wasm_set_power, wasm_tick,
+    wasm_is_round_over, wasm_load_level, wasm_pointer_down, wasm_pointer_move, wasm_pointer_up,
+    wasm_render_frame, wasm_reset, wasm_set_power, wasm_tick,
 };
 
 #[test]
@@ -117,6 +120,8 @@ fn concentric_ring_scoring_awards_bullseye_inner_outer_and_miss() {
                 points: 2,
             },
         ],
+        motion: TargetMotion::Static,
+        sprite: TargetSprite::Standing,
     };
 
     assert_eq!(
@@ -433,4 +438,123 @@ fn start_menu_blocks_charging_and_renders_title_card() {
     render_frame(&game_state, &mut settings_output);
     assert!(settings_output.contains("S E T T I N G S"));
     assert!(settings_output.contains("AIM ARC"));
+}
+
+#[test]
+fn round_timer_counts_down_from_fifteen_and_ends_round_at_zero() {
+    let level_config = LevelConfig::level_1();
+    assert!((level_config.round_duration_seconds - 15.0).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_config);
+    assert!((game_state.round_time_remaining - 15.0).abs() < 1e-4);
+
+    // Timer must pause on StartMenu
+    game_state.screen = AppScreen::StartMenu;
+    game_state.tick(5.0);
+    assert!((game_state.round_time_remaining - 15.0).abs() < 1e-4);
+
+    // Timer counts down during Playing and ends the round at 0
+    game_state.screen = AppScreen::Playing;
+    game_state.tick(5.0);
+    assert!((game_state.round_time_remaining - 10.0).abs() < 1e-3);
+    assert!(!game_state.round_over);
+
+    game_state.tick(12.0);
+    assert!(game_state.round_time_remaining.abs() < 1e-4);
+    assert!(game_state.round_over);
+
+    // Reset restores full timer
+    game_state.reset();
+    assert!((game_state.round_time_remaining - 15.0).abs() < 1e-4);
+}
+
+#[test]
+fn level_select_lists_level_1_and_loads_config_into_playing() {
+    let levels = available_levels();
+    assert_eq!(levels.len(), 2);
+    assert_eq!(levels[0].label, "LEVEL 1");
+    assert_eq!(levels[1].label, "LEVEL 2");
+    assert_eq!(level_by_index(0), Some(levels[0].config));
+    assert_eq!(level_by_index(1), Some(levels[1].config));
+    assert_eq!(level_by_index(99), None);
+
+    let mut game_state = GameState::new(levels[0].config);
+    game_state.screen = AppScreen::LevelSelect;
+    game_state.menu_index = 0;
+
+    // Must block charging and pause timer on LevelSelect
+    game_state.start_charge();
+    assert!(!game_state.charging);
+    game_state.tick(3.0);
+    assert!((game_state.round_time_remaining - levels[0].config.round_duration_seconds).abs() < 1e-4);
+
+    let mut frame_output = String::new();
+    render_frame(&game_state, &mut frame_output);
+    assert!(frame_output.contains("S E L E C T   L E V E L"));
+    assert!(frame_output.contains("[ LEVEL 1 ]"));
+    assert!(frame_output.contains("[ LEVEL 2 ]"));
+    assert!(frame_output.contains("[ BACK ]"));
+
+    // Navigation cycles between Level 1 (0), Level 2 (1), and Back (2)
+    game_state.menu_next();
+    assert_eq!(game_state.menu_index, 1);
+    game_state.menu_next();
+    assert_eq!(game_state.menu_index, 2);
+    game_state.menu_next();
+    assert_eq!(game_state.menu_index, 0);
+
+    // Loading Level 1 transitions to Playing with fresh state
+    game_state.load_level(levels[0].config);
+    assert_eq!(game_state.screen, AppScreen::Playing);
+    assert_eq!(game_state.arrows_left, levels[0].config.max_arrows);
+    assert!((game_state.round_time_remaining - 15.0).abs() < 1e-4);
+    assert!((game_state.config.max_hold_seconds - 3.0).abs() < 1e-4);
+
+    // WASM loader switches to Playing with Level 1 and Level 2
+    wasm_init();
+    wasm_load_level(0);
+    assert_eq!(wasm_is_round_over(), 0);
+    wasm_load_level(1);
+    assert_eq!(wasm_is_round_over(), 0);
+}
+
+#[test]
+fn level_2_floating_target_moves_at_constant_speed_within_bounds() {
+    let level_2_config = LevelConfig::level_2();
+    assert_eq!(level_2_config.target.sprite, TargetSprite::Floating);
+    let (amplitude_y, amplitude_z) = match level_2_config.target.motion {
+        TargetMotion::FloatingPatrol {
+            amplitude_y,
+            amplitude_z,
+            ..
+        } => (amplitude_y, amplitude_z),
+        TargetMotion::Static => panic!("Level 2 target must use FloatingPatrol"),
+    };
+
+    let position_t0 = target_position_at(&level_2_config.target, 0.0);
+    let position_t1 = target_position_at(&level_2_config.target, 0.25);
+    let position_t2 = target_position_at(&level_2_config.target, 0.50);
+
+    let step_1_distance_z = (position_t1.z - position_t0.z).abs();
+    let step_2_distance_z = (position_t2.z - position_t1.z).abs();
+    assert!(step_1_distance_z > 0.05);
+    assert!(
+        (step_1_distance_z - step_2_distance_z).abs() < 1e-3,
+        "floating target vertical speed must be constant between reversals"
+    );
+
+    // Bounds check across multiple patrol cycles
+    for step_index in 0..100 {
+        let sampled_position =
+            target_position_at(&level_2_config.target, step_index as f32 * 0.1);
+        assert!((sampled_position.x - level_2_config.target.pos.x).abs() < 1e-4);
+        assert!((sampled_position.y - level_2_config.target.pos.y).abs() <= amplitude_y + 1e-3);
+        assert!((sampled_position.z - level_2_config.target.pos.z).abs() <= amplitude_z + 1e-3);
+    }
+
+    // Level 2 renders cleanly without Sixel sequences
+    let game_state = GameState::new(level_2_config);
+    let mut frame_output = String::new();
+    render_frame(&game_state, &mut frame_output);
+    assert!(!frame_output.contains("\x1bP"));
 }

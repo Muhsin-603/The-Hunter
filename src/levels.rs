@@ -1,0 +1,170 @@
+use crate::engine::Vec3;
+
+/// Terminal grid dimensions (adjustable per level or future resize).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GridConfig {
+    pub width: usize,
+    pub height: usize,
+}
+
+impl Default for GridConfig {
+    fn default() -> Self {
+        Self {
+            width: 120,
+            height: 30,
+        }
+    }
+}
+
+/// Per-level shifting wind behavior.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum WindPattern {
+    Sine { frequency: f32 },
+    Gust { period: f32, duty: f32 },
+}
+
+/// Configurable wind intensity and shift pattern.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindConfig {
+    pub base_x: f32,
+    pub base_y: f32,
+    pub amplitude_x: f32,
+    pub amplitude_y: f32,
+    pub pattern: WindPattern,
+}
+
+/// Concentric target ring (ordered inner-to-outer).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TargetRing {
+    pub radius: f32,
+    pub points: u32,
+}
+
+/// Per-level target movement behavior.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TargetMotion {
+    Static,
+    /// Constant-speed triangle-wave patrol around the base target position.
+    FloatingPatrol {
+        speed: f32,
+        amplitude_y: f32,
+        amplitude_z: f32,
+    },
+}
+
+/// Which baked target sprite to render for a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetSprite {
+    Standing,
+    Floating,
+}
+
+/// Round target placement, ring scoring table, movement, and sprite choice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TargetConfig {
+    pub pos: Vec3,
+    pub rings: [TargetRing; 3],
+    pub motion: TargetMotion,
+    pub sprite: TargetSprite,
+}
+
+/// Complete data-driven level configuration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LevelConfig {
+    pub grid: GridConfig,
+    pub max_arrows: u32,
+    pub archer_pos: Vec3,
+    pub target: TargetConfig,
+    pub wind: WindConfig,
+    pub gravity: f32,
+    pub max_speed: f32,
+    pub charge_rate: f32,
+    pub max_hold_seconds: f32,
+    pub round_duration_seconds: f32,
+}
+
+/// Metadata entry for level selection menus.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LevelEntry {
+    pub number: u32,
+    pub label: &'static str,
+    pub config: LevelConfig,
+}
+
+impl LevelConfig {
+    /// Default Level 1 setup (120x30 grid, 5 arrows, gentle sine-shifting crosswind).
+    pub fn level_1() -> Self {
+        Self {
+            grid: GridConfig::default(),
+            max_arrows: 5,
+            archer_pos: Vec3::new(0.0, 0.0, 0.8),
+            target: TargetConfig {
+                pos: Vec3::new(16.0, 0.0, 1.5),
+                rings: [
+                    TargetRing {
+                        radius: 0.45,
+                        points: 10,
+                    },
+                    TargetRing {
+                        radius: 0.95,
+                        points: 5,
+                    },
+                    TargetRing {
+                        radius: 1.45,
+                        points: 2,
+                    },
+                ],
+                motion: TargetMotion::Static,
+                sprite: TargetSprite::Standing,
+            },
+            wind: WindConfig {
+                base_x: 0.0,
+                base_y: 0.3,
+                amplitude_x: 0.4,
+                amplitude_y: 1.6,
+                pattern: WindPattern::Sine { frequency: 0.7 },
+            },
+            gravity: 9.8,
+            max_speed: 30.0,
+            charge_rate: 0.85,
+            max_hold_seconds: 3.0,
+            round_duration_seconds: 15.0,
+        }
+    }
+
+    /// Level 2 setup: identical to Level 1 except the target floats and patrols at constant speed.
+    pub fn level_2() -> Self {
+        let mut config = Self::level_1();
+        config.target.pos = Vec3::new(16.0, 0.0, 2.2);
+        config.target.motion = TargetMotion::FloatingPatrol {
+            speed: 0.9,
+            amplitude_y: 0.65,
+            amplitude_z: 1.05,
+        };
+        config.target.sprite = TargetSprite::Floating;
+        config
+    }
+}
+
+/// Returns all selectable levels in menu order.
+pub fn available_levels() -> [LevelEntry; 2] {
+    [
+        LevelEntry {
+            number: 1,
+            label: "LEVEL 1",
+            config: LevelConfig::level_1(),
+        },
+        LevelEntry {
+            number: 2,
+            label: "LEVEL 2",
+            config: LevelConfig::level_2(),
+        },
+    ]
+}
+
+/// Looks up a level configuration by 0-based menu index.
+pub fn level_by_index(level_index: usize) -> Option<LevelConfig> {
+    available_levels()
+        .get(level_index)
+        .map(|entry| entry.config)
+}
