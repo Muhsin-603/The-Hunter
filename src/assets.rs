@@ -2,9 +2,9 @@ use std::fmt::Write;
 
 use crate::engine::{
     arrow_screen_angle, comic_shake, project_iso, project_iso_f, wind_at, AppScreen, ArcherPose,
-    GameState, Vec3,
+    GameState, SeagullPhase, Vec3,
 };
-use crate::levels::{available_levels, GridConfig, TargetSprite};
+use crate::levels::{available_levels, GridConfig, LevelMode, TargetSprite};
 
 #[path = "sixel_sprites.rs"]
 mod sixel_sprites;
@@ -317,25 +317,131 @@ fn draw_target(canvas: &mut MixedCanvas, game_state: &GameState) {
     }
 }
 
-fn draw_color_halfblock_sprite<const WIDTH: usize>(
+fn draw_color_halfblock_sprite_ex<const WIDTH: usize>(
     canvas: &mut MixedCanvas,
     origin_column: i32,
     origin_row: i32,
     sprite_rows: &[[Option<RgbColor>; WIDTH]],
+    flip_horizontal: bool,
+    fade_progress: f32,
 ) {
     let row_count = sprite_rows.len();
+    let clamped_fade = fade_progress.clamp(0.0, 1.0);
     for pixel_row in (0..row_count).step_by(2) {
         let top_pixel_row = &sprite_rows[pixel_row];
         let bottom_pixel_row = sprite_rows.get(pixel_row + 1);
         for pixel_column in 0..WIDTH {
-            let top_pixel_color = top_pixel_row[pixel_column];
-            let bottom_pixel_color = bottom_pixel_row.and_then(|next_row| next_row[pixel_column]);
+            let source_column = if flip_horizontal {
+                WIDTH - 1 - pixel_column
+            } else {
+                pixel_column
+            };
+            let fade_pixel = |color_opt: Option<RgbColor>, row_offset: usize| -> Option<RgbColor> {
+                let pixel_color = color_opt?;
+                if clamped_fade <= 0.001 {
+                    return Some(pixel_color);
+                }
+                let dither_threshold =
+                    (((pixel_column * 3 + (pixel_row + row_offset) * 5) % 8) as f32 + 0.5) / 8.0;
+                if clamped_fade > dither_threshold {
+                    return None;
+                }
+                Some(interpolate_rgb_color(
+                    pixel_color,
+                    TERMINAL_BACKGROUND_COLOR,
+                    clamped_fade,
+                ))
+            };
+            let top_pixel_color = fade_pixel(top_pixel_row[source_column], 0);
+            let bottom_pixel_color =
+                fade_pixel(bottom_pixel_row.and_then(|next_row| next_row[source_column]), 1);
             canvas.set_halfblock_color(
                 origin_column + pixel_column as i32,
                 origin_row + (pixel_row / 2) as i32,
                 top_pixel_color,
                 bottom_pixel_color,
             );
+        }
+    }
+}
+
+fn draw_color_halfblock_sprite<const WIDTH: usize>(
+    canvas: &mut MixedCanvas,
+    origin_column: i32,
+    origin_row: i32,
+    sprite_rows: &[[Option<RgbColor>; WIDTH]],
+) {
+    draw_color_halfblock_sprite_ex(canvas, origin_column, origin_row, sprite_rows, false, 0.0);
+}
+
+fn draw_poles_and_seagulls(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let grid = &game_state.config.grid;
+
+    // Draw the 2 poles first so seagulls perch cleanly on top of them
+    for pole in &game_state.poles {
+        let (base_dot_x, base_dot_y) = project_dot(pole.base_pos, grid);
+        let (perch_col, perch_row) = project_iso(pole.perch_pos(), grid);
+        canvas.draw_shadow_ellipse(base_dot_x + 2, base_dot_y + 2, 10, 2);
+        let pole_sprite = if pole.sprite_variant == 0 {
+            &sixel_sprites::HB_POLE_1
+        } else {
+            &sixel_sprites::HB_POLE_2
+        };
+        draw_color_halfblock_sprite(canvas, perch_col - 4, perch_row, pole_sprite);
+    }
+
+    // Draw seagulls with shadow on ground + phase sprite + ground fade vanish
+    for seagull in &game_state.seagulls {
+        let (ground_dot_x, ground_dot_y) =
+            project_dot(Vec3::new(seagull.pos.x, seagull.pos.y, 0.0), grid);
+        let (bird_col, bird_row) = project_iso(seagull.pos, grid);
+        let fade_progress = match seagull.phase {
+            SeagullPhase::Vanishing { fade_progress } => fade_progress,
+            _ => 0.0,
+        };
+        if fade_progress < 0.7 {
+            canvas.draw_shadow_ellipse(ground_dot_x + 1, ground_dot_y + 1, 8, 2);
+        }
+
+        match seagull.phase {
+            SeagullPhase::Approaching { .. }
+            | SeagullPhase::Waiting { .. }
+            | SeagullPhase::FlyingAway => {
+                let wing_up = ((seagull.anim_time / 0.18) as u32) % 2 == 0;
+                let sprite = if wing_up {
+                    &sixel_sprites::HB_SEAGULL_FLY_1
+                } else {
+                    &sixel_sprites::HB_SEAGULL_FLY_2
+                };
+                draw_color_halfblock_sprite_ex(
+                    canvas,
+                    bird_col - 8,
+                    bird_row - 5,
+                    sprite,
+                    seagull.facing_right,
+                    0.0,
+                );
+            }
+            SeagullPhase::Landing { .. } | SeagullPhase::TakingOff { .. } => {
+                draw_color_halfblock_sprite_ex(
+                    canvas,
+                    bird_col - 8,
+                    bird_row - 5,
+                    &sixel_sprites::HB_SEAGULL_LAND,
+                    seagull.facing_right,
+                    0.0,
+                );
+            }
+            SeagullPhase::Perched { .. } | SeagullPhase::Falling | SeagullPhase::Vanishing { .. } => {
+                draw_color_halfblock_sprite_ex(
+                    canvas,
+                    bird_col - 6,
+                    bird_row - 4,
+                    &sixel_sprites::HB_SEAGULL_SIT,
+                    seagull.facing_right,
+                    fade_progress,
+                );
+            }
         }
     }
 }
@@ -385,9 +491,17 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
             if point_index % 2 == 0 {
                 canvas.set_dot(shadow_dot_x, shadow_dot_y, 85);
             }
-            canvas.set_dot(flight_dot_x, flight_dot_y, 250);
-            if point_index % 2 == 0 {
-                canvas.set_dot(flight_dot_x + 1, flight_dot_y, 210);
+            if game_state.config.mode == LevelMode::SeagullPoles {
+                // Draw on the overlay layer so poles and seagulls never hide the aim arc
+                if point_index % 2 == 0 {
+                    let (arc_column, arc_row) = project_iso(*world_point, grid);
+                    canvas.set_char_color(arc_column, arc_row, '\u{00b7}', (245, 250, 255));
+                }
+            } else {
+                canvas.set_dot(flight_dot_x, flight_dot_y, 250);
+                if point_index % 2 == 0 {
+                    canvas.set_dot(flight_dot_x + 1, flight_dot_y, 210);
+                }
             }
         }
 
@@ -1243,7 +1357,10 @@ pub fn render_frame_with_modals(
         AppScreen::Playing | AppScreen::Paused => {
             draw_background_and_ground(&mut canvas, game_state);
             draw_round_clock(&mut canvas, game_state);
-            draw_target(&mut canvas, game_state);
+            match game_state.config.mode {
+                LevelMode::TargetRange => draw_target(&mut canvas, game_state),
+                LevelMode::SeagullPoles => draw_poles_and_seagulls(&mut canvas, game_state),
+            }
             draw_archer(&mut canvas, game_state);
             draw_flying_arrow(&mut canvas, game_state);
             draw_hud(&mut canvas, game_state);

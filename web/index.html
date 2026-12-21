@@ -500,6 +500,7 @@
           <div id="level-select-actions">
             <button id="level-1-button" class="start-btn primary" type="button">[ LEVEL 1 ]</button>
             <button id="level-2-button" class="start-btn" type="button">[ LEVEL 2 ]</button>
+            <button id="level-3-button" class="start-btn" type="button">[ LEVEL 3 ]</button>
             <button id="level-back-button" class="start-btn" type="button">[ BACK ]</button>
           </div>
         </div>
@@ -764,6 +765,7 @@
       const levelSelectScreen = document.getElementById("level-select-screen");
       const level1Button = document.getElementById("level-1-button");
       const level2Button = document.getElementById("level-2-button");
+      const level3Button = document.getElementById("level-3-button");
       const levelBackButton = document.getElementById("level-back-button");
       const topButtons = document.getElementById("top-buttons");
       const settingsButton = document.getElementById("settings-button");
@@ -796,7 +798,7 @@
       let startMenuSelectedIndex = 0;
       const startMenuButtons = [startGameButton, startSettingsButton];
       let levelSelectSelectedIndex = 0;
-      const levelSelectButtons = [level1Button, level2Button, levelBackButton];
+      const levelSelectButtons = [level1Button, level2Button, level3Button, levelBackButton];
 
       function updateStartMenuSelection() {
         startMenuButtons.forEach((buttonElement, index) => {
@@ -964,6 +966,15 @@
         isSettingsOpen = false;
         isMoveModeActive = false;
         exports.wasm_load_level(1);
+        applyJoystickLayout();
+      });
+
+      level3Button.addEventListener("click", () => {
+        isLevelSelectOpen = false;
+        isGameStarted = true;
+        isSettingsOpen = false;
+        isMoveModeActive = false;
+        exports.wasm_load_level(2);
         applyJoystickLayout();
       });
 

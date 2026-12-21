@@ -3,12 +3,13 @@ use the_hunter::assets::{
     settings_button_rects, start_menu_button_rects,
 };
 use the_hunter::engine::{
-    arrow_screen_angle, comic_shake, launch_velocity, project_iso, score_target_hit,
-    target_position_at, wind_at, AppScreen, ArcherPose, Arrow, GameState, Vec3,
+    arrow_screen_angle, comic_shake, launch_velocity, project_iso, score_seagull_hit,
+    score_target_hit, target_position_at, wind_at, AppScreen, ArcherPose, Arrow, GameState,
+    Seagull, SeagullPhase, Vec3,
 };
 use the_hunter::levels::{
-    available_levels, level_by_index, GridConfig, LevelConfig, TargetConfig, TargetMotion,
-    TargetRing, TargetSprite, WindConfig, WindPattern,
+    available_levels, level_by_index, GridConfig, LevelConfig, LevelMode, TargetConfig,
+    TargetMotion, TargetRing, TargetSprite, WindConfig, WindPattern,
 };
 use the_hunter::wasm::{
     wasm_aim_delta, wasm_frame_ptr, wasm_grid_height, wasm_grid_width, wasm_init,
@@ -474,11 +475,13 @@ fn round_timer_counts_down_from_fifteen_and_ends_round_at_zero() {
 #[test]
 fn level_select_lists_level_1_and_loads_config_into_playing() {
     let levels = available_levels();
-    assert_eq!(levels.len(), 2);
+    assert_eq!(levels.len(), 3);
     assert_eq!(levels[0].label, "LEVEL 1");
     assert_eq!(levels[1].label, "LEVEL 2");
+    assert_eq!(levels[2].label, "LEVEL 3");
     assert_eq!(level_by_index(0), Some(levels[0].config));
     assert_eq!(level_by_index(1), Some(levels[1].config));
+    assert_eq!(level_by_index(2), Some(levels[2].config));
     assert_eq!(level_by_index(99), None);
 
     let mut game_state = GameState::new(levels[0].config);
@@ -496,13 +499,16 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
     assert!(frame_output.contains("S E L E C T   L E V E L"));
     assert!(frame_output.contains("[ LEVEL 1 ]"));
     assert!(frame_output.contains("[ LEVEL 2 ]"));
+    assert!(frame_output.contains("[ LEVEL 3 ]"));
     assert!(frame_output.contains("[ BACK ]"));
 
-    // Navigation cycles between Level 1 (0), Level 2 (1), and Back (2)
+    // Navigation cycles between Level 1 (0), Level 2 (1), Level 3 (2), and Back (3)
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 1);
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 2);
+    game_state.menu_next();
+    assert_eq!(game_state.menu_index, 3);
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 0);
 
@@ -739,18 +745,18 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     }
     assert_eq!(round_over_button_rects(&grid, true).len(), 4);
 
-    // Round Over on Level 2 (last level) omits NEXT LEVEL
-    assert!(game_state.load_level_index(1));
+    // Round Over on Level 3 (last level) omits NEXT LEVEL
+    assert!(game_state.load_level_index(2));
     assert_eq!(game_state.next_level_index(), None);
     game_state.round_over = true;
     game_state.menu_index = 0;
-    let mut level_2_over_frame = String::new();
-    render_frame(&game_state, &mut level_2_over_frame);
-    assert!(!level_2_over_frame.contains("[ NEXT LEVEL ]"));
+    let mut level_3_over_frame = String::new();
+    render_frame(&game_state, &mut level_3_over_frame);
+    assert!(!level_3_over_frame.contains("[ NEXT LEVEL ]"));
     for expected in ["ROUND OVER", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"] {
         assert!(
-            level_2_over_frame.contains(expected),
-            "level 2 round-over missing {expected}"
+            level_3_over_frame.contains(expected),
+            "level 3 round-over missing {expected}"
         );
     }
     assert_eq!(round_over_button_rects(&grid, false).len(), 3);
@@ -791,5 +797,163 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     assert!(
         !wasm_frame.contains("ROUND OVER"),
         "WASM canvas frame must not render duplicate ASCII ROUND OVER modal behind HTML overlay"
+    );
+}
+
+#[test]
+fn level_3_uses_two_poles_eight_arrows_twenty_five_seconds_and_spawns_every_3s() {
+    let level_3 = LevelConfig::level_3();
+    assert_eq!(level_3.mode, LevelMode::SeagullPoles);
+    assert_eq!(level_3.max_arrows, 8);
+    assert!((level_3.round_duration_seconds - 25.0).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_3);
+    game_state.load_level_index(2);
+    assert_eq!(game_state.poles.len(), 2);
+    assert!(game_state.poles[0].is_empty);
+    assert!(game_state.poles[1].is_empty);
+
+    // First spawn triggers promptly; second spawns 3s later
+    for _ in 0..10 {
+        game_state.tick(0.1);
+    }
+    assert_eq!(game_state.seagulls.len(), 1);
+    for _ in 0..30 {
+        game_state.tick(0.1);
+    }
+    assert!(game_state.seagulls.len() >= 2);
+    // Both poles should now be reserved/occupied (no double-booking)
+    assert!(!game_state.poles[0].is_empty);
+    assert!(!game_state.poles[1].is_empty);
+
+    // Third seagull spawns while both poles are occupied -> enters Waiting phase
+    for _ in 0..30 {
+        game_state.tick(0.1);
+    }
+    assert!(game_state
+        .seagulls
+        .iter()
+        .any(|seagull| matches!(seagull.phase, SeagullPhase::Waiting { .. } | SeagullPhase::FlyingAway)));
+}
+
+#[test]
+fn seagull_hit_scoring_and_ground_vanish_free_pole_immediately() {
+    // Flying head = 15, flying body = 10
+    let flying_seagull = Seagull {
+        pos: Vec3::new(10.0, 0.0, 3.0),
+        vel: Vec3::new(2.0, 0.0, 0.0),
+        facing_right: true,
+        anim_time: 0.0,
+        phase: SeagullPhase::FlyingAway,
+    };
+    assert_eq!(
+        score_seagull_hit(
+            Vec3::new(9.0, 0.0, 3.25),
+            Vec3::new(11.0, 0.0, 3.25),
+            &flying_seagull
+        ),
+        Some(15)
+    );
+    assert_eq!(
+        score_seagull_hit(
+            Vec3::new(9.0, 0.0, 2.95),
+            Vec3::new(11.0, 0.0, 2.95),
+            &flying_seagull
+        ),
+        Some(10)
+    );
+
+    // Sitting head = 10, sitting body = 5
+    let perched_seagull = Seagull {
+        pos: Vec3::new(12.5, -0.6, 2.6),
+        vel: Vec3::new(0.0, 0.0, 0.0),
+        facing_right: true,
+        anim_time: 0.0,
+        phase: SeagullPhase::Perched {
+            pole_index: 0,
+            timer: 0.5,
+        },
+    };
+    assert_eq!(
+        score_seagull_hit(
+            Vec3::new(11.5, -0.6, 3.0),
+            Vec3::new(13.5, -0.6, 3.0),
+            &perched_seagull
+        ),
+        Some(10)
+    );
+    assert_eq!(
+        score_seagull_hit(
+            Vec3::new(11.5, -0.6, 2.6),
+            Vec3::new(13.5, -0.6, 2.6),
+            &perched_seagull
+        ),
+        Some(5)
+    );
+
+    // Shooting perched seagull frees pole immediately, falls to ground, then vanishes
+    let mut game_state = GameState::new(LevelConfig::level_3());
+    game_state.load_level_index(2);
+    game_state.poles[0].is_empty = false;
+    game_state.seagulls.push(perched_seagull);
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(12.0, -0.6, 2.6),
+        vel: Vec3::new(20.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert!(game_state.poles[0].is_empty, "pole must free immediately when hit");
+    assert_eq!(game_state.score, 5);
+    assert!(matches!(game_state.seagulls[0].phase, SeagullPhase::Falling));
+
+    // Must not vanish before hitting ground
+    for _ in 0..3 {
+        game_state.tick(0.05);
+    }
+    assert!(matches!(game_state.seagulls[0].phase, SeagullPhase::Falling));
+
+    // After hitting ground, enters Vanishing then gets removed
+    for _ in 0..25 {
+        game_state.tick(0.05);
+    }
+    assert!(
+        game_state.seagulls.is_empty()
+            || matches!(game_state.seagulls[0].phase, SeagullPhase::Vanishing { .. })
+    );
+    for _ in 0..30 {
+        game_state.tick(0.05);
+    }
+    assert!(
+        !game_state
+            .seagulls
+            .iter()
+            .any(|seagull| matches!(seagull.phase, SeagullPhase::Falling | SeagullPhase::Vanishing { .. })),
+        "shot seagull must finish vanishing after hitting ground"
+    );
+}
+
+#[test]
+fn level_3_cursor_aim_stays_on_seagull_plane_and_arc_renders_in_front() {
+    let mut game_state = GameState::new(LevelConfig::level_3());
+    game_state.load_level_index(2);
+
+    // Both poles sit on the same y=0.0 plane as the archer and flying seagulls
+    for pole in &game_state.poles {
+        assert!(pole.base_pos.y.abs() < 1e-4, "pole must lie on y=0.0 aim plane");
+    }
+
+    // Aiming at Pole 0 keeps yaw=0.0 so arrow never misses sideways in depth
+    let pole_0_perch = game_state.poles[0].perch_pos();
+    let (pole_col, pole_row) = project_iso(pole_0_perch, &game_state.config.grid);
+    game_state.aim_from_cursor(pole_col as u16, pole_row as u16);
+    assert!(
+        game_state.yaw.abs() < 1e-4,
+        "Level 3 cursor aim must stay on the y=0.0 plane"
+    );
+
+    let mut frame_output = String::new();
+    render_frame(&game_state, &mut frame_output);
+    assert!(
+        frame_output.contains('\u{00b7}'),
+        "Level 3 aim arc must draw on the overlay layer so poles never hide it"
     );
 }

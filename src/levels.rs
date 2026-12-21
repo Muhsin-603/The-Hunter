@@ -68,10 +68,18 @@ pub struct TargetConfig {
     pub sprite: TargetSprite,
 }
 
+/// Gameplay mode for a level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelMode {
+    TargetRange,
+    SeagullPoles,
+}
+
 /// Complete data-driven level configuration.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelConfig {
     pub grid: GridConfig,
+    pub mode: LevelMode,
     pub max_arrows: u32,
     pub archer_pos: Vec3,
     pub target: TargetConfig,
@@ -96,6 +104,7 @@ impl LevelConfig {
     pub fn level_1() -> Self {
         Self {
             grid: GridConfig::default(),
+            mode: LevelMode::TargetRange,
             max_arrows: 5,
             archer_pos: Vec3::new(0.0, 0.0, 0.8),
             target: TargetConfig {
@@ -144,10 +153,19 @@ impl LevelConfig {
         config.target.sprite = TargetSprite::Floating;
         config
     }
+
+    /// Level 3 setup: 2 poles on right, seagulls spawn left every 3s, 8 arrows, 25s timer.
+    pub fn level_3() -> Self {
+        let mut config = Self::level_1();
+        config.mode = LevelMode::SeagullPoles;
+        config.max_arrows = 8;
+        config.round_duration_seconds = 25.0;
+        config
+    }
 }
 
 /// Returns all selectable levels in menu order.
-pub fn available_levels() -> [LevelEntry; 2] {
+pub fn available_levels() -> [LevelEntry; 3] {
     [
         LevelEntry {
             number: 1,
@@ -158,6 +176,11 @@ pub fn available_levels() -> [LevelEntry; 2] {
             number: 2,
             label: "LEVEL 2",
             config: LevelConfig::level_2(),
+        },
+        LevelEntry {
+            number: 3,
+            label: "LEVEL 3",
+            config: LevelConfig::level_3(),
         },
     ]
 }

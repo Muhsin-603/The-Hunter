@@ -1,6 +1,6 @@
 use crate::levels::{
-    available_levels, level_by_index, GridConfig, LevelConfig, TargetConfig, TargetMotion,
-    WindConfig, WindPattern,
+    available_levels, level_by_index, GridConfig, LevelConfig, LevelMode, TargetConfig,
+    TargetMotion, WindConfig, WindPattern,
 };
 
 /// 3D world vector (`x`: downrange, `y`: lateral, `z`: vertical height).
@@ -46,6 +46,86 @@ pub struct StuckArrow {
     pub angle: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PoleState {
+    pub base_pos: Vec3,
+    pub perch_height: f32,
+    pub sprite_variant: u8,
+    pub is_empty: bool,
+}
+
+impl PoleState {
+    pub fn perch_pos(&self) -> Vec3 {
+        Vec3::new(self.base_pos.x, self.base_pos.y, self.perch_height)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SeagullPhase {
+    Approaching { pole_index: usize },
+    Waiting { wait_timer: f32 },
+    Landing { pole_index: usize, timer: f32 },
+    Perched { pole_index: usize, timer: f32 },
+    TakingOff { pole_index: usize, timer: f32 },
+    FlyingAway,
+    Falling,
+    Vanishing { fade_progress: f32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Seagull {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub facing_right: bool,
+    pub anim_time: f32,
+    pub phase: SeagullPhase,
+}
+
+impl Seagull {
+    pub fn reserved_pole(&self) -> Option<usize> {
+        match self.phase {
+            SeagullPhase::Approaching { pole_index }
+            | SeagullPhase::Landing { pole_index, .. }
+            | SeagullPhase::Perched { pole_index, .. }
+            | SeagullPhase::TakingOff { pole_index, .. } => Some(pole_index),
+            _ => None,
+        }
+    }
+
+    pub fn is_perched_state(&self) -> bool {
+        matches!(
+            self.phase,
+            SeagullPhase::Landing { .. }
+                | SeagullPhase::Perched { .. }
+                | SeagullPhase::TakingOff { .. }
+        )
+    }
+}
+
+fn default_level_3_poles() -> Vec<PoleState> {
+    vec![
+        PoleState {
+            base_pos: Vec3::new(12.0, 0.0, 0.0),
+            perch_height: 2.6,
+            sprite_variant: 0,
+            is_empty: true,
+        },
+        PoleState {
+            base_pos: Vec3::new(16.0, 0.0, 0.0),
+            perch_height: 2.3,
+            sprite_variant: 1,
+            is_empty: true,
+        },
+    ]
+}
+
+const SEAGULL_SPAWN_INTERVAL_SECONDS: f32 = 3.0;
+const SEAGULL_PERCH_DURATION_SECONDS: f32 = 1.5;
+const SEAGULL_WAIT_DURATION_SECONDS: f32 = 1.0;
+const SEAGULL_TRANSITION_SECONDS: f32 = 0.35;
+const SEAGULL_FLIGHT_SPEED: f32 = 5.4;
+const SEAGULL_VANISH_DURATION_SECONDS: f32 = 0.9;
+
 #[derive(Debug, Clone)]
 pub struct GameState {
     pub config: LevelConfig,
@@ -61,6 +141,9 @@ pub struct GameState {
     pub arrow: Option<Arrow>,
     pub trail: Vec<Vec3>,
     pub stuck_arrows: Vec<StuckArrow>,
+    pub poles: Vec<PoleState>,
+    pub seagulls: Vec<Seagull>,
+    pub seagull_spawn_timer: f32,
     pub time: f32,
     pub round_time_remaining: f32,
     pub round_over: bool,
@@ -72,6 +155,11 @@ pub struct GameState {
 
 impl GameState {
     pub fn new(config: LevelConfig) -> Self {
+        let (poles, seagull_spawn_timer) = if config.mode == LevelMode::SeagullPoles {
+            (default_level_3_poles(), 0.4)
+        } else {
+            (Vec::new(), 0.0)
+        };
         Self {
             arrows_left: config.max_arrows,
             config,
@@ -86,6 +174,9 @@ impl GameState {
             arrow: None,
             trail: Vec::with_capacity(24),
             stuck_arrows: Vec::with_capacity(config.max_arrows as usize),
+            poles,
+            seagulls: Vec::with_capacity(6),
+            seagull_spawn_timer,
             time: 0.0,
             round_time_remaining: config.round_duration_seconds,
             round_over: false,
@@ -195,12 +286,26 @@ impl GameState {
     }
 
     /// Maps mouse cursor `(cursor_column, cursor_row)` directly onto the target plane.
+    /// In `SeagullPoles` mode, solves directly on the `y = 0.0` range plane where seagulls fly and perch.
     pub fn aim_from_cursor(&mut self, cursor_column: u16, cursor_row: u16) {
         let width_scale = self.config.grid.width as f32 / 120.0;
         let height_scale = self.config.grid.height as f32 / 30.0;
         let projection_scale = width_scale.min(height_scale).max(0.01);
         let origin_column = self.config.grid.width as f32 * 0.16;
         let origin_row = self.config.grid.height as f32 * 0.56;
+
+        if self.config.mode == LevelMode::SeagullPoles {
+            let aim_downrange_x =
+                ((cursor_column as f32 - origin_column) / (5.0 * projection_scale)).max(0.5);
+            let aim_height_z =
+                (origin_row + aim_downrange_x * 0.45 * projection_scale - cursor_row as f32)
+                    / (2.5 * projection_scale);
+            let downrange_distance = (aim_downrange_x - self.config.archer_pos.x).max(0.5);
+            let vertical_distance = aim_height_z - self.config.archer_pos.z;
+            self.yaw = 0.0;
+            self.pitch = (vertical_distance.atan2(downrange_distance) + 0.09).clamp(-0.2, 0.75);
+            return;
+        }
 
         let target_downrange_x = self.current_target_pos().x;
         let aim_lateral_y =
@@ -270,6 +375,9 @@ impl GameState {
                 self.power = 0.0;
                 return;
             }
+            if self.config.mode == LevelMode::SeagullPoles {
+                self.update_seagulls(delta_seconds);
+            }
         }
         if self.charging {
             let drain_multiplier = 0.6 + 0.8 * self.power;
@@ -295,6 +403,44 @@ impl GameState {
                 self.trail.remove(0);
             }
             self.trail.push(active_arrow.pos);
+
+            if self.config.mode == LevelMode::SeagullPoles {
+                let mut hit_points_result = None;
+                for seagull in &mut self.seagulls {
+                    if let Some(points) =
+                        score_seagull_hit(previous_position, active_arrow.pos, seagull)
+                    {
+                        if let Some(pole_index) = seagull.reserved_pole() {
+                            if let Some(pole) = self.poles.get_mut(pole_index) {
+                                pole.is_empty = true;
+                            }
+                        }
+                        seagull.phase = SeagullPhase::Falling;
+                        seagull.vel = Vec3::new(1.2, 0.0, -1.5);
+                        hit_points_result = Some(points);
+                        break;
+                    }
+                }
+                if let Some(hit_points) = hit_points_result {
+                    self.score += hit_points;
+                    self.last_hit = Some(hit_points);
+                    self.arrow = None;
+                    if self.arrows_left == 0 {
+                        self.round_over = true;
+                        self.menu_index = 0;
+                    }
+                } else if active_arrow.pos.z <= 0.0 || active_arrow.pos.x > 22.0 {
+                    self.last_hit = Some(0);
+                    self.arrow = None;
+                    if self.arrows_left == 0 {
+                        self.round_over = true;
+                        self.menu_index = 0;
+                    }
+                } else {
+                    self.arrow = Some(active_arrow);
+                }
+                return;
+            }
 
             let mut active_target = self.config.target;
             active_target.pos = self.current_target_pos();
@@ -356,7 +502,16 @@ impl GameState {
                 self.config.gravity,
                 simulation_step_seconds,
             );
-            if let Some((hit_points, hit_position)) = score_target_hit_pos(
+            if self.config.mode == LevelMode::SeagullPoles {
+                for seagull in &self.seagulls {
+                    if let Some(hit_points) =
+                        score_seagull_hit(previous_position, simulated_arrow.pos, seagull)
+                    {
+                        arc_points.push(simulated_arrow.pos);
+                        return (arc_points, Some((hit_points, simulated_arrow.pos)), None);
+                    }
+                }
+            } else if let Some((hit_points, hit_position)) = score_target_hit_pos(
                 previous_position,
                 simulated_arrow.pos,
                 &active_target,
@@ -383,6 +538,187 @@ impl GameState {
         self.preview_trajectory_with_hit(step_count).0
     }
 
+    fn spawn_seagull(&mut self) {
+        let free_pole_index = self.poles.iter().position(|pole| pole.is_empty);
+        let spawn_position = Vec3::new(-3.0, 0.0, 3.8);
+        let phase = if let Some(pole_index) = free_pole_index {
+            self.poles[pole_index].is_empty = false;
+            SeagullPhase::Approaching { pole_index }
+        } else {
+            SeagullPhase::Waiting { wait_timer: 0.0 }
+        };
+        self.seagulls.push(Seagull {
+            pos: spawn_position,
+            vel: Vec3::new(SEAGULL_FLIGHT_SPEED, 0.0, 0.0),
+            facing_right: true,
+            anim_time: 0.0,
+            phase,
+        });
+    }
+
+    fn update_seagulls(&mut self, delta_seconds: f32) {
+        self.seagull_spawn_timer -= delta_seconds;
+        if self.seagull_spawn_timer <= 0.0 {
+            self.spawn_seagull();
+            self.seagull_spawn_timer = SEAGULL_SPAWN_INTERVAL_SECONDS;
+        }
+
+        let mut index = 0;
+        while index < self.seagulls.len() {
+            let mut remove_current = false;
+            let free_pole_if_needed = self.poles.iter().position(|pole| pole.is_empty);
+            let mut claim_pole: Option<usize> = None;
+            let mut release_pole: Option<usize> = None;
+
+            {
+                let seagull = &mut self.seagulls[index];
+                seagull.anim_time += delta_seconds;
+
+                match seagull.phase {
+                    SeagullPhase::Approaching { pole_index } => {
+                        let destination = self.poles[pole_index].perch_pos();
+                        let dx = destination.x - seagull.pos.x;
+                        let dy = destination.y - seagull.pos.y;
+                        let dz = destination.z - seagull.pos.z;
+                        let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+                        let step = SEAGULL_FLIGHT_SPEED * delta_seconds;
+                        if distance <= step + 0.15 {
+                            seagull.pos = destination;
+                            seagull.vel = Vec3::new(0.0, 0.0, 0.0);
+                            seagull.phase = SeagullPhase::Landing {
+                                pole_index,
+                                timer: SEAGULL_TRANSITION_SECONDS,
+                            };
+                        } else {
+                            let direction_x = dx / distance;
+                            seagull.vel = Vec3::new(
+                                direction_x * SEAGULL_FLIGHT_SPEED,
+                                (dy / distance) * SEAGULL_FLIGHT_SPEED,
+                                (dz / distance) * SEAGULL_FLIGHT_SPEED,
+                            );
+                            seagull.pos.x += seagull.vel.x * delta_seconds;
+                            seagull.pos.y += seagull.vel.y * delta_seconds;
+                            seagull.pos.z += seagull.vel.z * delta_seconds;
+                            seagull.facing_right = direction_x >= 0.0;
+                        }
+                    }
+                    SeagullPhase::Waiting { mut wait_timer } => {
+                        wait_timer += delta_seconds;
+                        if let Some(pole_index) = free_pole_if_needed {
+                            claim_pole = Some(pole_index);
+                            seagull.phase = SeagullPhase::Approaching { pole_index };
+                        } else if wait_timer >= SEAGULL_WAIT_DURATION_SECONDS {
+                            seagull.facing_right = true;
+                            seagull.vel = Vec3::new(SEAGULL_FLIGHT_SPEED, 0.0, 0.4);
+                            seagull.phase = SeagullPhase::FlyingAway;
+                        } else {
+                            // Circle gently above waiting zone
+                            let hover_target_x = 8.5 + (seagull.anim_time * 3.0).cos() * 1.4;
+                            let dx = hover_target_x - seagull.pos.x;
+                            seagull.facing_right = dx >= -0.05;
+                            seagull.pos.x += dx.clamp(
+                                -SEAGULL_FLIGHT_SPEED * delta_seconds,
+                                SEAGULL_FLIGHT_SPEED * delta_seconds,
+                            );
+                            seagull.pos.z = 3.8 + (seagull.anim_time * 3.2).sin() * 0.35;
+                            seagull.phase = SeagullPhase::Waiting { wait_timer };
+                        }
+                    }
+                    SeagullPhase::Landing { pole_index, timer } => {
+                        let next_timer = timer - delta_seconds;
+                        if next_timer <= 0.0 {
+                            seagull.phase = SeagullPhase::Perched {
+                                pole_index,
+                                timer: SEAGULL_PERCH_DURATION_SECONDS,
+                            };
+                        } else {
+                            seagull.phase = SeagullPhase::Landing {
+                                pole_index,
+                                timer: next_timer,
+                            };
+                        }
+                    }
+                    SeagullPhase::Perched { pole_index, timer } => {
+                        let next_timer = timer - delta_seconds;
+                        if next_timer <= 0.0 {
+                            seagull.facing_right = true;
+                            seagull.phase = SeagullPhase::TakingOff {
+                                pole_index,
+                                timer: SEAGULL_TRANSITION_SECONDS,
+                            };
+                        } else {
+                            seagull.phase = SeagullPhase::Perched {
+                                pole_index,
+                                timer: next_timer,
+                            };
+                        }
+                    }
+                    SeagullPhase::TakingOff { pole_index, timer } => {
+                        let next_timer = timer - delta_seconds;
+                        seagull.pos.z += 1.6 * delta_seconds;
+                        seagull.pos.x += 2.2 * delta_seconds;
+                        if next_timer <= 0.0 {
+                            release_pole = Some(pole_index);
+                            seagull.facing_right = true;
+                            seagull.vel = Vec3::new(SEAGULL_FLIGHT_SPEED, 0.0, 0.8);
+                            seagull.phase = SeagullPhase::FlyingAway;
+                        } else {
+                            seagull.phase = SeagullPhase::TakingOff {
+                                pole_index,
+                                timer: next_timer,
+                            };
+                        }
+                    }
+                    SeagullPhase::FlyingAway => {
+                        seagull.facing_right = true;
+                        seagull.pos.x += seagull.vel.x * delta_seconds;
+                        seagull.pos.z += seagull.vel.z * delta_seconds;
+                        if seagull.pos.x > 22.0 {
+                            remove_current = true;
+                        }
+                    }
+                    SeagullPhase::Falling => {
+                        seagull.vel.z -= self.config.gravity * delta_seconds;
+                        seagull.pos.x += seagull.vel.x * delta_seconds;
+                        seagull.pos.z += seagull.vel.z * delta_seconds;
+                        if seagull.pos.z <= 0.0 {
+                            seagull.pos.z = 0.0;
+                            seagull.vel = Vec3::new(0.0, 0.0, 0.0);
+                            seagull.phase = SeagullPhase::Vanishing { fade_progress: 0.0 };
+                        }
+                    }
+                    SeagullPhase::Vanishing { fade_progress } => {
+                        let next_fade =
+                            fade_progress + delta_seconds / SEAGULL_VANISH_DURATION_SECONDS;
+                        if next_fade >= 1.0 {
+                            remove_current = true;
+                        } else {
+                            seagull.phase = SeagullPhase::Vanishing {
+                                fade_progress: next_fade,
+                            };
+                        }
+                    }
+                }
+            }
+
+            if let Some(pole_index) = claim_pole {
+                if let Some(pole) = self.poles.get_mut(pole_index) {
+                    pole.is_empty = false;
+                }
+            }
+            if let Some(pole_index) = release_pole {
+                if let Some(pole) = self.poles.get_mut(pole_index) {
+                    pole.is_empty = true;
+                }
+            }
+            if remove_current {
+                self.seagulls.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+    }
+
     pub fn reset(&mut self) {
         let current_level_index = self.current_level_index;
         let show_aim_arc = self.show_aim_arc;
@@ -390,6 +726,56 @@ impl GameState {
         self.current_level_index = current_level_index;
         self.show_aim_arc = show_aim_arc;
     }
+}
+
+/// Checks if an arrow segment `[previous_position, current_position]` hits a seagull's head or body.
+/// Returns `Some(points)`: flying head `15`, flying body `10`, perched head `10`, perched body `5`.
+pub fn score_seagull_hit(
+    previous_position: Vec3,
+    current_position: Vec3,
+    seagull: &Seagull,
+) -> Option<u32> {
+    if matches!(
+        seagull.phase,
+        SeagullPhase::Falling | SeagullPhase::Vanishing { .. }
+    ) {
+        return None;
+    }
+    let is_perched = seagull.is_perched_state();
+    let head_center = Vec3::new(seagull.pos.x, seagull.pos.y, seagull.pos.z + 0.42);
+    let head_radius = if is_perched { 0.26 } else { 0.28 };
+    let body_radius = if is_perched { 0.55 } else { 0.62 };
+
+    if segment_hits_sphere(previous_position, current_position, head_center, head_radius) {
+        return Some(if is_perched { 10 } else { 15 });
+    }
+    if segment_hits_sphere(previous_position, current_position, seagull.pos, body_radius) {
+        return Some(if is_perched { 5 } else { 10 });
+    }
+    None
+}
+
+fn segment_hits_sphere(start: Vec3, end: Vec3, center: Vec3, radius: f32) -> bool {
+    let dir_x = end.x - start.x;
+    let dir_y = end.y - start.y;
+    let dir_z = end.z - start.z;
+    let len_sq = dir_x * dir_x + dir_y * dir_y + dir_z * dir_z;
+    let t = if len_sq < 1e-6 {
+        0.0
+    } else {
+        (((center.x - start.x) * dir_x
+            + (center.y - start.y) * dir_y
+            + (center.z - start.z) * dir_z)
+            / len_sq)
+            .clamp(0.0, 1.0)
+    };
+    let closest_x = start.x + dir_x * t;
+    let closest_y = start.y + dir_y * t;
+    let closest_z = start.z + dir_z * t;
+    let dist_sq = (closest_x - center.x).powi(2)
+        + (closest_y - center.y).powi(2)
+        + (closest_z - center.z).powi(2);
+    dist_sq <= radius * radius
 }
 
 /// Constant-slope triangle wave in `[-1.0, 1.0]` with period `4.0`.
