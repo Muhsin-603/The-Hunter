@@ -1,5 +1,6 @@
 use crate::levels::{
-    available_levels, GridConfig, LevelConfig, TargetConfig, TargetMotion, WindConfig, WindPattern,
+    available_levels, level_by_index, GridConfig, LevelConfig, TargetConfig, TargetMotion,
+    WindConfig, WindPattern,
 };
 
 /// 3D world vector (`x`: downrange, `y`: lateral, `z`: vertical height).
@@ -22,6 +23,7 @@ pub enum AppScreen {
     LevelSelect,
     Settings,
     Playing,
+    Paused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +67,7 @@ pub struct GameState {
     pub screen: AppScreen,
     pub menu_index: usize,
     pub show_aim_arc: bool,
+    pub current_level_index: usize,
 }
 
 impl GameState {
@@ -89,32 +92,80 @@ impl GameState {
             screen: AppScreen::Playing,
             menu_index: 0,
             show_aim_arc: true,
+            current_level_index: 0,
+        }
+    }
+
+    fn current_menu_item_count(&self) -> usize {
+        match self.screen {
+            AppScreen::LevelSelect => available_levels().len() + 1,
+            AppScreen::Settings => 2,
+            AppScreen::Paused => 4,
+            AppScreen::Playing if self.round_over => {
+                if self.next_level_index().is_some() {
+                    4
+                } else {
+                    3
+                }
+            }
+            _ => 3,
         }
     }
 
     pub fn menu_prev(&mut self) {
-        let item_count = match self.screen {
-            AppScreen::LevelSelect => available_levels().len() + 1,
-            AppScreen::Settings => 2,
-            _ => 3,
-        };
+        let item_count = self.current_menu_item_count();
         self.menu_index = (self.menu_index + item_count - 1) % item_count;
     }
 
     pub fn menu_next(&mut self) {
-        let item_count = match self.screen {
-            AppScreen::LevelSelect => available_levels().len() + 1,
-            AppScreen::Settings => 2,
-            _ => 3,
-        };
+        let item_count = self.current_menu_item_count();
         self.menu_index = (self.menu_index + 1) % item_count;
     }
 
     pub fn load_level(&mut self, level_config: LevelConfig) {
         let show_aim_arc = self.show_aim_arc;
+        let current_level_index = self.current_level_index;
         *self = Self::new(level_config);
         self.show_aim_arc = show_aim_arc;
+        self.current_level_index = current_level_index;
         self.screen = AppScreen::Playing;
+    }
+
+    pub fn load_level_index(&mut self, level_index: usize) -> bool {
+        if let Some(level_config) = level_by_index(level_index) {
+            let show_aim_arc = self.show_aim_arc;
+            *self = Self::new(level_config);
+            self.show_aim_arc = show_aim_arc;
+            self.current_level_index = level_index;
+            self.screen = AppScreen::Playing;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn next_level_index(&self) -> Option<usize> {
+        let next_index = self.current_level_index + 1;
+        if next_index < available_levels().len() {
+            Some(next_index)
+        } else {
+            None
+        }
+    }
+
+    pub fn pause(&mut self) {
+        if self.screen == AppScreen::Playing && !self.round_over {
+            self.screen = AppScreen::Paused;
+            self.menu_index = 0;
+            self.charging = false;
+        }
+    }
+
+    pub fn resume(&mut self) {
+        if self.screen == AppScreen::Paused {
+            self.screen = AppScreen::Playing;
+            self.menu_index = 0;
+        }
     }
 
     pub fn archer_pose(&self) -> ArcherPose {
@@ -203,6 +254,9 @@ impl GameState {
     }
 
     pub fn tick(&mut self, delta_seconds: f32) {
+        if self.screen == AppScreen::Paused {
+            return;
+        }
         self.time += delta_seconds;
         if self.recoil_timer > 0.0 {
             self.recoil_timer = (self.recoil_timer - delta_seconds).max(0.0);
@@ -211,6 +265,7 @@ impl GameState {
             self.round_time_remaining = (self.round_time_remaining - delta_seconds).max(0.0);
             if self.round_time_remaining <= 0.0 {
                 self.round_over = true;
+                self.menu_index = 0;
                 self.charging = false;
                 self.power = 0.0;
                 return;
@@ -261,6 +316,7 @@ impl GameState {
                 self.arrow = None;
                 if self.arrows_left == 0 {
                     self.round_over = true;
+                    self.menu_index = 0;
                 }
             } else if active_arrow.pos.z <= 0.0
                 || active_arrow.pos.x > active_target.pos.x + 4.0
@@ -269,6 +325,7 @@ impl GameState {
                 self.arrow = None;
                 if self.arrows_left == 0 {
                     self.round_over = true;
+                    self.menu_index = 0;
                 }
             } else {
                 self.arrow = Some(active_arrow);
@@ -327,7 +384,11 @@ impl GameState {
     }
 
     pub fn reset(&mut self) {
+        let current_level_index = self.current_level_index;
+        let show_aim_arc = self.show_aim_arc;
         *self = Self::new(self.config);
+        self.current_level_index = current_level_index;
+        self.show_aim_arc = show_aim_arc;
     }
 }
 

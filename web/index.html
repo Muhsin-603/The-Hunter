@@ -104,8 +104,8 @@
       transform: translate(0px, 0px);
     }
 
-    /* Sharp terminal-framed centered settings box */
-    #settings-backdrop {
+    /* Sharp terminal-framed centered modal boxes */
+    #settings-backdrop, #pause-backdrop, #round-over-backdrop {
       display: none;
       position: fixed;
       inset: 0;
@@ -115,8 +115,8 @@
       padding: 16px;
       z-index: 40;
     }
-    #settings-backdrop.open { display: flex; }
-    #settings-panel {
+    #settings-backdrop.open, #pause-backdrop.open, #round-over-backdrop.open { display: flex; }
+    #settings-panel, #pause-panel, #round-over-panel {
       width: min(310px, 92vw);
       background: var(--panel-bg);
       border: 1px solid var(--panel-border);
@@ -126,8 +126,35 @@
       padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 14px;
+      gap: 12px;
     }
+    .modal-button-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .modal-btn {
+      width: 100%;
+      height: 44px;
+      background: #0c0c0e;
+      color: var(--text-main);
+      border: 1px solid var(--panel-border);
+      border-radius: 0;
+      font: 700 12px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .modal-btn:active {
+      background: var(--text-main);
+      color: #0c0c0e;
+    }
+    .modal-btn.selected, .modal-btn.primary {
+      background: var(--accent-green);
+      color: #0c0c0e;
+      border-color: var(--accent-green);
+    }
+    .modal-btn.hidden { display: none; }
     .panel-header {
       display: flex;
       align-items: center;
@@ -435,7 +462,7 @@
 
     <div id="top-buttons">
       <button id="settings-button" class="icon-button" type="button" aria-label="Controls settings">&#9881;</button>
-      <button id="reset-button" class="icon-button" type="button" aria-label="Reset round">R</button>
+      <button id="pause-button" class="icon-button" type="button" aria-label="Pause game">II</button>
     </div>
 
     <div id="start-screen" role="dialog" aria-label="The Hunter start screen">
@@ -483,6 +510,36 @@
     <div id="move-mode-banner" role="status">
       <span>Drag joystick to place</span>
       <button id="move-done-button" type="button">Done</button>
+    </div>
+
+    <div id="pause-backdrop" aria-hidden="true">
+      <div id="pause-panel" role="dialog" aria-label="Pause menu">
+        <div class="panel-header">
+          <span class="panel-title">PAUSED</span>
+          <span id="pause-level-label" class="panel-subtitle">LEVEL 1</span>
+        </div>
+        <div class="modal-button-stack">
+          <button id="pause-resume-button" class="modal-btn primary" type="button">[ RESUME ]</button>
+          <button id="pause-restart-button" class="modal-btn" type="button">[ RESTART ]</button>
+          <button id="pause-main-menu-button" class="modal-btn" type="button">[ MAIN MENU ]</button>
+          <button id="pause-quit-button" class="modal-btn" type="button">[ QUIT ]</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="round-over-backdrop" aria-hidden="true">
+      <div id="round-over-panel" role="dialog" aria-label="Round over menu">
+        <div class="panel-header">
+          <span class="panel-title">ROUND OVER</span>
+          <span id="round-over-score-label" class="panel-subtitle">SCORE: 0</span>
+        </div>
+        <div class="modal-button-stack">
+          <button id="round-over-next-button" class="modal-btn primary" type="button">[ NEXT LEVEL ]</button>
+          <button id="round-over-restart-button" class="modal-btn" type="button">[ RESTART ]</button>
+          <button id="round-over-main-menu-button" class="modal-btn" type="button">[ MAIN MENU ]</button>
+          <button id="round-over-quit-button" class="modal-btn" type="button">[ QUIT ]</button>
+        </div>
+      </div>
     </div>
 
     <div id="settings-backdrop" aria-hidden="true">
@@ -710,6 +767,19 @@
       const levelBackButton = document.getElementById("level-back-button");
       const topButtons = document.getElementById("top-buttons");
       const settingsButton = document.getElementById("settings-button");
+      const pauseButton = document.getElementById("pause-button");
+      const pauseBackdrop = document.getElementById("pause-backdrop");
+      const pauseLevelLabel = document.getElementById("pause-level-label");
+      const pauseResumeButton = document.getElementById("pause-resume-button");
+      const pauseRestartButton = document.getElementById("pause-restart-button");
+      const pauseMainMenuButton = document.getElementById("pause-main-menu-button");
+      const pauseQuitButton = document.getElementById("pause-quit-button");
+      const roundOverBackdrop = document.getElementById("round-over-backdrop");
+      const roundOverScoreLabel = document.getElementById("round-over-score-label");
+      const roundOverNextButton = document.getElementById("round-over-next-button");
+      const roundOverRestartButton = document.getElementById("round-over-restart-button");
+      const roundOverMainMenuButton = document.getElementById("round-over-main-menu-button");
+      const roundOverQuitButton = document.getElementById("round-over-quit-button");
       const settingsBackdrop = document.getElementById("settings-backdrop");
       const visibleToggle = document.getElementById("joystick-visible-toggle");
       const sizeSlider = document.getElementById("joystick-size-slider");
@@ -741,7 +811,51 @@
       updateStartMenuSelection();
       updateLevelSelectSelection();
       let isSettingsOpen = false;
+      let isPausedOpen = false;
+      let isRoundOverOpen = false;
       let isMoveModeActive = false;
+      let pauseMenuSelectedIndex = 0;
+      const pauseMenuButtons = [
+        pauseResumeButton,
+        pauseRestartButton,
+        pauseMainMenuButton,
+        pauseQuitButton,
+      ];
+      let roundOverSelectedIndex = 0;
+
+      function getVisibleRoundOverButtons() {
+        return exports.wasm_has_next_level() === 1
+          ? [
+              roundOverNextButton,
+              roundOverRestartButton,
+              roundOverMainMenuButton,
+              roundOverQuitButton,
+            ]
+          : [roundOverRestartButton, roundOverMainMenuButton, roundOverQuitButton];
+      }
+
+      function updatePauseSelection() {
+        pauseMenuButtons.forEach((buttonElement, index) => {
+          buttonElement.classList.toggle("selected", index === pauseMenuSelectedIndex);
+        });
+      }
+
+      function updateRoundOverSelection() {
+        const visibleButtons = getVisibleRoundOverButtons();
+        roundOverSelectedIndex = Math.min(roundOverSelectedIndex, visibleButtons.length - 1);
+        [
+          roundOverNextButton,
+          roundOverRestartButton,
+          roundOverMainMenuButton,
+          roundOverQuitButton,
+        ].forEach((buttonElement) => {
+          buttonElement.classList.remove("selected");
+        });
+        if (visibleButtons[roundOverSelectedIndex]) {
+          visibleButtons[roundOverSelectedIndex].classList.add("selected");
+        }
+      }
+      updatePauseSelection();
       let isDraggingJoystickBase = false;
       let isJoystickPulling = false;
       let activeJoystickPointerId = null;
@@ -750,9 +864,10 @@
 
       function applyJoystickLayout() {
         clampJoystickPosition(joystickSettings);
-        const showJoystickNow = joystickSettings.visible && (isGameStarted || isMoveModeActive);
+        const modalBlocking = isSettingsOpen || isPausedOpen || isRoundOverOpen || isMoveModeActive;
+        const showJoystickNow = joystickSettings.visible && ((isGameStarted && !modalBlocking) || isMoveModeActive);
         joystickBase.style.display = showJoystickNow ? "flex" : "none";
-        topButtons.style.display = isGameStarted ? "flex" : "none";
+        topButtons.style.display = isGameStarted && !isRoundOverOpen ? "flex" : "none";
         startScreen.classList.toggle(
           "hidden",
           isGameStarted || isLevelSelectOpen || isSettingsOpen || isMoveModeActive
@@ -761,6 +876,19 @@
           "hidden",
           isGameStarted || !isLevelSelectOpen || isSettingsOpen || isMoveModeActive
         );
+        pauseBackdrop.classList.toggle("open", isPausedOpen && !isSettingsOpen && !isMoveModeActive);
+        pauseBackdrop.setAttribute("aria-hidden", String(!(isPausedOpen && !isSettingsOpen && !isMoveModeActive)));
+        roundOverBackdrop.classList.toggle("open", isRoundOverOpen && !isSettingsOpen && !isMoveModeActive);
+        roundOverBackdrop.setAttribute("aria-hidden", String(!(isRoundOverOpen && !isSettingsOpen && !isMoveModeActive)));
+        if (isPausedOpen) {
+          pauseLevelLabel.textContent = `LEVEL ${exports.wasm_current_level_index() + 1}`;
+          updatePauseSelection();
+        }
+        if (isRoundOverOpen) {
+          roundOverScoreLabel.textContent = `SCORE: ${exports.wasm_score()}`;
+          roundOverNextButton.classList.toggle("hidden", exports.wasm_has_next_level() !== 1);
+          updateRoundOverSelection();
+        }
         joystickBase.style.width = `${joystickSettings.size}px`;
         joystickBase.style.height = `${joystickSettings.size}px`;
         joystickBase.style.left = `${joystickSettings.left}px`;
@@ -967,8 +1095,61 @@
       let isCanvasPointerDown = false;
       let previousFrameTime = performance.now();
 
+      function returnToMainMenu() {
+        isGameStarted = false;
+        isLevelSelectOpen = false;
+        isPausedOpen = false;
+        isRoundOverOpen = false;
+        isSettingsOpen = false;
+        isMoveModeActive = false;
+        startMenuSelectedIndex = 0;
+        updateStartMenuSelection();
+        exports.wasm_init();
+        applyJoystickLayout();
+      }
+
+      function openPauseMenu() {
+        if (!isGameStarted || isRoundOverOpen) {
+          return;
+        }
+        exports.wasm_pause();
+        isPausedOpen = true;
+        pauseMenuSelectedIndex = 0;
+        applyJoystickLayout();
+      }
+
+      function closePauseMenu() {
+        exports.wasm_resume();
+        isPausedOpen = false;
+        applyJoystickLayout();
+      }
+
+      pauseButton.addEventListener("click", openPauseMenu);
+      pauseResumeButton.addEventListener("click", closePauseMenu);
+      pauseRestartButton.addEventListener("click", () => {
+        isPausedOpen = false;
+        isRoundOverOpen = false;
+        exports.wasm_reset();
+        applyJoystickLayout();
+      });
+      pauseMainMenuButton.addEventListener("click", returnToMainMenu);
+      pauseQuitButton.addEventListener("click", returnToMainMenu);
+
+      roundOverNextButton.addEventListener("click", () => {
+        isRoundOverOpen = false;
+        exports.wasm_next_level();
+        applyJoystickLayout();
+      });
+      roundOverRestartButton.addEventListener("click", () => {
+        isRoundOverOpen = false;
+        exports.wasm_reset();
+        applyJoystickLayout();
+      });
+      roundOverMainMenuButton.addEventListener("click", returnToMainMenu);
+      roundOverQuitButton.addEventListener("click", returnToMainMenu);
+
       canvasElement.addEventListener("pointerdown", (pointerEvent) => {
-        if (!isGameStarted || isSettingsOpen || isMoveModeActive) {
+        if (!isGameStarted || isSettingsOpen || isPausedOpen || isRoundOverOpen || isMoveModeActive) {
           return;
         }
         pointerEvent.preventDefault();
@@ -985,7 +1166,7 @@
       });
 
       canvasElement.addEventListener("pointermove", (pointerEvent) => {
-        if (!isGameStarted || isSettingsOpen || isMoveModeActive) {
+        if (!isGameStarted || isSettingsOpen || isPausedOpen || isRoundOverOpen || isMoveModeActive) {
           return;
         }
         const { gridColumn, gridRow } = clientPointToGridCell(
@@ -1007,11 +1188,78 @@
       canvasElement.addEventListener("pointerup", releaseCanvasPointer);
       canvasElement.addEventListener("pointercancel", releaseCanvasPointer);
 
-      document.getElementById("reset-button").addEventListener("click", () => {
-        exports.wasm_reset();
-      });
-
       window.addEventListener("keydown", (keyboardEvent) => {
+        if (isGameStarted && isPausedOpen && !isSettingsOpen && !isMoveModeActive) {
+          switch (keyboardEvent.key) {
+            case "Escape":
+            case "p":
+            case "P":
+              keyboardEvent.preventDefault();
+              closePauseMenu();
+              break;
+            case "ArrowUp":
+            case "ArrowLeft":
+            case "w":
+            case "W":
+            case "a":
+            case "A":
+              keyboardEvent.preventDefault();
+              pauseMenuSelectedIndex =
+                (pauseMenuSelectedIndex + pauseMenuButtons.length - 1) % pauseMenuButtons.length;
+              updatePauseSelection();
+              break;
+            case "ArrowDown":
+            case "ArrowRight":
+            case "s":
+            case "S":
+            case "d":
+            case "D":
+              keyboardEvent.preventDefault();
+              pauseMenuSelectedIndex = (pauseMenuSelectedIndex + 1) % pauseMenuButtons.length;
+              updatePauseSelection();
+              break;
+            case "Enter":
+            case " ":
+              keyboardEvent.preventDefault();
+              pauseMenuButtons[pauseMenuSelectedIndex].click();
+              break;
+          }
+          return;
+        }
+        if (isGameStarted && isRoundOverOpen && !isSettingsOpen && !isMoveModeActive) {
+          const visibleButtons = getVisibleRoundOverButtons();
+          switch (keyboardEvent.key) {
+            case "ArrowUp":
+            case "ArrowLeft":
+            case "w":
+            case "W":
+            case "a":
+            case "A":
+              keyboardEvent.preventDefault();
+              roundOverSelectedIndex =
+                (roundOverSelectedIndex + visibleButtons.length - 1) % visibleButtons.length;
+              updateRoundOverSelection();
+              break;
+            case "ArrowDown":
+            case "ArrowRight":
+            case "s":
+            case "S":
+            case "d":
+            case "D":
+              keyboardEvent.preventDefault();
+              roundOverSelectedIndex = (roundOverSelectedIndex + 1) % visibleButtons.length;
+              updateRoundOverSelection();
+              break;
+            case "Enter":
+            case " ":
+              keyboardEvent.preventDefault();
+              if (visibleButtons[roundOverSelectedIndex]) {
+                visibleButtons[roundOverSelectedIndex].click();
+              }
+              break;
+          }
+          return;
+        }
         if (!isGameStarted && isLevelSelectOpen && !isSettingsOpen && !isMoveModeActive) {
           switch (keyboardEvent.key) {
             case "Escape":
@@ -1084,9 +1332,13 @@
           return;
         }
         switch (keyboardEvent.key) {
-          case "r":
-          case "R":
-            exports.wasm_reset();
+          case "Escape":
+          case "p":
+          case "P":
+          case "q":
+          case "Q":
+            keyboardEvent.preventDefault();
+            openPauseMenu();
             break;
           case " ":
             keyboardEvent.preventDefault();
@@ -1123,8 +1375,14 @@
       function animationFrame(currentTime) {
         const deltaSeconds = Math.min(0.1, (currentTime - previousFrameTime) / 1000);
         previousFrameTime = currentTime;
-        if (isGameStarted) {
+        if (isGameStarted && !isPausedOpen) {
           exports.wasm_tick(deltaSeconds);
+          const nowRoundOver = exports.wasm_is_round_over() === 1;
+          if (nowRoundOver !== isRoundOverOpen) {
+            isRoundOverOpen = nowRoundOver;
+            roundOverSelectedIndex = 0;
+            applyJoystickLayout();
+          }
         }
 
         const byteLength = exports.wasm_render_frame();

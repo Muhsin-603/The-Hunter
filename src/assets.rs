@@ -187,21 +187,6 @@ fn draw_background_and_ground(canvas: &mut MixedCanvas, game_state: &GameState) 
     let dot_height = canvas.dot_height as i32;
     let horizon_dot_y = (dot_height as f32 * 0.37) as i32;
 
-    // Sun halo (Braille) + crisp ASCII core/rays
-    let (sun_dot_x, sun_dot_y) = (dot_width * 80 / 100, 12);
-    for offset_y in -8..=8_i32 {
-        for offset_x in -8..=8_i32 {
-            let distance_squared = offset_x * offset_x + offset_y * offset_y;
-            if (18..=56).contains(&distance_squared) && (offset_x + offset_y) & 1 == 0 {
-                canvas.set_dot(sun_dot_x + offset_x, sun_dot_y + offset_y, 150);
-            }
-        }
-    }
-    let (sun_column, sun_row) = (sun_dot_x / 2, sun_dot_y / 4);
-    canvas.write_str(sun_column - 2, sun_row - 1, "\\ | /", 185);
-    canvas.write_str(sun_column - 3, sun_row, "--(@)--", 245);
-    canvas.write_str(sun_column - 2, sun_row + 1, "/ | \\", 185);
-
     // Wispy ASCII clouds
     canvas.write_str(12, 2, "._.-~-._.", 140);
     canvas.write_str(10, 3, "(  ~ ~ ~  )", 115);
@@ -552,23 +537,30 @@ fn interpolate_rgb_color(start_color: RgbColor, end_color: RgbColor, factor: f32
 fn draw_round_clock(canvas: &mut MixedCanvas, game_state: &GameState) {
     let clock_center_x = canvas.dot_width as i32 / 2;
     let clock_center_y = 20; // Top center, slightly down below row 0 HUD
-    let clock_radius = 10.0_f32;
+    let clock_radius = 9.0_f32;
     let duration_seconds = game_state.config.round_duration_seconds.max(0.1);
     let remaining_fraction = (game_state.round_time_remaining / duration_seconds).clamp(0.0, 1.0);
     let elapsed_angle = (1.0 - remaining_fraction) * std::f32::consts::TAU;
 
-    for offset_y in -11..=11_i32 {
-        for offset_x in -11..=11_i32 {
+    // Combined sun-clock halo and dial face
+    for offset_y in -15..=15_i32 {
+        for offset_x in -15..=15_i32 {
             let dot_x = clock_center_x + offset_x;
             let dot_y = clock_center_y + offset_y;
             let distance = ((offset_x * offset_x + offset_y * offset_y) as f32).sqrt();
 
-            // Outer clock ring bezel
-            if (distance - clock_radius).abs() <= 0.7 {
-                canvas.set_dot(dot_x, dot_y, 215);
-            } else if distance < clock_radius - 1.1 {
+            // Outer dithered sun halo around the clock bezel
+            if (clock_radius + 1.5..=clock_radius + 4.8).contains(&distance)
+                && (offset_x + offset_y) & 1 == 0
+            {
+                canvas.set_dot(dot_x, dot_y, 132);
+            } else if (distance - clock_radius).abs() <= 0.75 {
+                // Crisp clock bezel ring
+                canvas.set_dot(dot_x, dot_y, 230);
+            } else if distance < clock_radius - 1.0 {
                 // Angle clockwise from 12 o'clock in [0, TAU)
-                let raw_angle = (offset_y as f32).atan2(offset_x as f32) + std::f32::consts::FRAC_PI_2;
+                let raw_angle =
+                    (offset_y as f32).atan2(offset_x as f32) + std::f32::consts::FRAC_PI_2;
                 let clockwise_angle = if raw_angle < 0.0 {
                     raw_angle + std::f32::consts::TAU
                 } else {
@@ -578,20 +570,38 @@ fn draw_round_clock(canvas: &mut MixedCanvas, game_state: &GameState) {
                 // Filled sector starts full and shrinks clockwise as time runs down
                 if clockwise_angle >= elapsed_angle {
                     if (offset_x + offset_y) & 1 == 0 {
-                        canvas.set_dot(dot_x, dot_y, 92);
+                        canvas.set_dot(dot_x, dot_y, 118);
                     } else {
-                        canvas.set_dot(dot_x, dot_y, 62);
+                        canvas.set_dot(dot_x, dot_y, 78);
                     }
                 }
             }
         }
     }
 
+    // 8 radiating sun rays around the clock bezel
+    for ray_index in 0..8 {
+        let ray_angle = ray_index as f32 * std::f32::consts::FRAC_PI_4;
+        let is_cardinal = ray_index % 2 == 0;
+        let ray_start = clock_radius + 2.0;
+        let ray_end = if is_cardinal {
+            clock_radius + 6.5
+        } else {
+            clock_radius + 5.0
+        };
+        let ray_luminance = if is_cardinal { 195 } else { 160 };
+        let start_x = clock_center_x + (ray_angle.cos() * ray_start).round() as i32;
+        let start_y = clock_center_y + (ray_angle.sin() * ray_start).round() as i32;
+        let end_x = clock_center_x + (ray_angle.cos() * ray_end).round() as i32;
+        let end_y = clock_center_y + (ray_angle.sin() * ray_end).round() as i32;
+        canvas.draw_line_dot(start_x, start_y, end_x, end_y, ray_luminance);
+    }
+
     // Cardinal 12, 3, 6, 9 dial ticks
-    canvas.set_dot(clock_center_x, clock_center_y - 9, 255);
-    canvas.set_dot(clock_center_x + 9, clock_center_y, 255);
-    canvas.set_dot(clock_center_x, clock_center_y + 9, 255);
-    canvas.set_dot(clock_center_x - 9, clock_center_y, 255);
+    canvas.set_dot(clock_center_x, clock_center_y - 8, 255);
+    canvas.set_dot(clock_center_x + 8, clock_center_y, 255);
+    canvas.set_dot(clock_center_x, clock_center_y + 8, 255);
+    canvas.set_dot(clock_center_x - 8, clock_center_y, 255);
 
     // Sweeping hand pointing at the current countdown angle from 12 o'clock
     let hand_angle = -std::f32::consts::FRAC_PI_2 + elapsed_angle;
@@ -600,10 +610,10 @@ fn draw_round_clock(canvas: &mut MixedCanvas, game_state: &GameState) {
     canvas.draw_line_dot(clock_center_x, clock_center_y, hand_end_x, hand_end_y, 255);
     canvas.set_dot(clock_center_x, clock_center_y, 255);
 
-    // Seconds label directly underneath the clock face
+    // Seconds label directly underneath the sun-clock
     let seconds_label = format!("{:>2}s", game_state.round_time_remaining.ceil() as u32);
     let label_column = (canvas.width as i32 - seconds_label.len() as i32) / 2;
-    let label_row = (clock_center_y + clock_radius as i32 + 2) / 4;
+    let label_row = (clock_center_y + clock_radius as i32 + 6) / 4;
     let label_color = if game_state.round_time_remaining <= 5.0 {
         (248, 224, 176)
     } else {
@@ -671,20 +681,10 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
 
     let hud_bottom_row = canvas.height as i32 - 1;
     let bottom_hud_text = format!(
-        " AIM({:+.2},{:+.2}) | LClick/Space:Draw  Mouse/WASD:Aim  R:Reset  Q:Quit",
+        " AIM({:+.2},{:+.2}) | LClick/Space:Draw  Mouse/WASD:Aim  Esc/P:Pause",
         game_state.yaw, game_state.pitch
     );
     canvas.write_str(0, hud_bottom_row, &bottom_hud_text, 200);
-
-    if game_state.round_over {
-        let round_over_banner = format!(
-            " [ ROUND OVER | FINAL SCORE: {} | R:Retry  Q:Quit ] ",
-            game_state.score
-        );
-        let banner_column =
-            (canvas.width as i32 - round_over_banner.len() as i32).max(0) / 2;
-        canvas.write_str(banner_column, canvas.height as i32 / 2, &round_over_banner, 255);
-    }
 }
 
 fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
@@ -774,6 +774,269 @@ fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
     frame_output.push_str("\x1b[0m");
 }
 
+/// Rectangular terminal cell region `(left..=right, top..=bottom)` for menu hit-testing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiRect {
+    pub left: u16,
+    pub right: u16,
+    pub top: u16,
+    pub bottom: u16,
+}
+
+impl UiRect {
+    pub fn contains(self, column: u16, row: u16) -> bool {
+        column >= self.left && column <= self.right && row >= self.top && row <= self.bottom
+    }
+}
+
+const UI_PANEL_BG: RgbColor = (12, 12, 14);
+const UI_BORDER: RgbColor = (138, 146, 154);
+const UI_BORDER_DIM: RgbColor = (78, 84, 92);
+const UI_ACCENT_GREEN: RgbColor = (125, 168, 104);
+const UI_TEXT_MAIN: RgbColor = (232, 238, 244);
+const UI_TEXT_MUTED: RgbColor = (138, 146, 154);
+
+fn set_cell_fg_bg(
+    canvas: &mut MixedCanvas,
+    column: i32,
+    row: i32,
+    character: char,
+    foreground_color: RgbColor,
+    background_color: RgbColor,
+) {
+    if column >= 0 && row >= 0 {
+        let (col_index, row_index) = (column as usize, row as usize);
+        if col_index < canvas.width && row_index < canvas.height {
+            canvas.overlay_cells[row_index * canvas.width + col_index] =
+                Some((character, foreground_color, Some(background_color)));
+        }
+    }
+}
+
+fn draw_box(
+    canvas: &mut MixedCanvas,
+    rect: UiRect,
+    border_color: RgbColor,
+    fill_bg: Option<RgbColor>,
+) {
+    let (left, right, top, bottom) = (
+        rect.left as i32,
+        rect.right as i32,
+        rect.top as i32,
+        rect.bottom as i32,
+    );
+    if let Some(bg_color) = fill_bg {
+        for row in top..=bottom {
+            for column in left..=right {
+                set_cell_fg_bg(canvas, column, row, ' ', bg_color, bg_color);
+            }
+        }
+    }
+    let bg = fill_bg.unwrap_or(UI_PANEL_BG);
+    set_cell_fg_bg(canvas, left, top, '+', border_color, bg);
+    set_cell_fg_bg(canvas, right, top, '+', border_color, bg);
+    set_cell_fg_bg(canvas, left, bottom, '+', border_color, bg);
+    set_cell_fg_bg(canvas, right, bottom, '+', border_color, bg);
+    for column in (left + 1)..right {
+        set_cell_fg_bg(canvas, column, top, '-', border_color, bg);
+        set_cell_fg_bg(canvas, column, bottom, '-', border_color, bg);
+    }
+    for row in (top + 1)..bottom {
+        set_cell_fg_bg(canvas, left, row, '|', border_color, bg);
+        set_cell_fg_bg(canvas, right, row, '|', border_color, bg);
+    }
+}
+
+fn draw_button(canvas: &mut MixedCanvas, rect: UiRect, label: &str, is_selected: bool) {
+    let (fg_color, bg_color, border_color) = if is_selected {
+        (UI_PANEL_BG, UI_ACCENT_GREEN, UI_ACCENT_GREEN)
+    } else {
+        (UI_TEXT_MAIN, UI_PANEL_BG, UI_BORDER)
+    };
+    draw_box(canvas, rect, border_color, Some(bg_color));
+    let mid_row = ((rect.top + rect.bottom) / 2) as i32;
+    let button_width = (rect.right - rect.left + 1) as i32;
+    let start_col = rect.left as i32 + (button_width - label.len() as i32).max(0) / 2;
+    for (offset, character) in label.chars().enumerate() {
+        set_cell_fg_bg(canvas, start_col + offset as i32, mid_row, character, fg_color, bg_color);
+    }
+}
+
+fn horizontal_button_rects(grid: &GridConfig, row: u16, count: usize, width: u16, gap: u16) -> Vec<UiRect> {
+    let total_width = count as u16 * width + count.saturating_sub(1) as u16 * gap;
+    let start_left = (grid.width as u16).saturating_sub(total_width) / 2;
+    (0..count)
+        .map(|index| {
+            let left = start_left + index as u16 * (width + gap);
+            UiRect {
+                left,
+                right: left + width - 1,
+                top: row,
+                bottom: row + 2,
+            }
+        })
+        .collect()
+}
+
+/// Shared hit-test rectangles for Start Menu buttons: `[START, SETTINGS, QUIT]`.
+pub fn start_menu_button_rects(grid: &GridConfig) -> [UiRect; 3] {
+    let center_row = grid.height as u16 / 2;
+    let rects = horizontal_button_rects(grid, center_row + 3, 3, 16, 2);
+    [rects[0], rects[1], rects[2]]
+}
+
+/// Shared hit-test rectangles for Level Select buttons: `[LEVEL 1, ..., BACK]`.
+pub fn level_select_button_rects(grid: &GridConfig) -> Vec<UiRect> {
+    let center_row = grid.height as u16 / 2;
+    let count = available_levels().len() + 1;
+    horizontal_button_rects(grid, center_row + 1, count, 15, 2)
+}
+
+/// Shared hit-test rectangles for Settings modal: `[AIM ARC toggle, DONE button]`.
+pub fn settings_button_rects(grid: &GridConfig) -> [UiRect; 2] {
+    let panel_width = 40u16;
+    let panel_left = (grid.width as u16).saturating_sub(panel_width) / 2;
+    let panel_right = panel_left + panel_width - 1;
+    let center_row = grid.height as u16 / 2;
+    let toggle_rect = UiRect {
+        left: panel_left + 2,
+        right: panel_right - 2,
+        top: center_row - 1,
+        bottom: center_row - 1,
+    };
+    let done_rect = UiRect {
+        left: panel_left + 12,
+        right: panel_right - 12,
+        top: center_row + 1,
+        bottom: center_row + 3,
+    };
+    [toggle_rect, done_rect]
+}
+
+fn vertical_modal_button_rects(grid: &GridConfig, top_row: u16, count: usize) -> Vec<UiRect> {
+    let button_width = 24u16;
+    let left = (grid.width as u16).saturating_sub(button_width) / 2;
+    let right = left + button_width - 1;
+    (0..count)
+        .map(|index| {
+            let row = top_row + (index as u16 * 3);
+            UiRect {
+                left,
+                right,
+                top: row,
+                bottom: row + 2,
+            }
+        })
+        .collect()
+}
+
+/// Shared hit-test rectangles for Pause menu: `[RESUME, RESTART, MAIN MENU, QUIT]`.
+pub fn pause_menu_button_rects(grid: &GridConfig) -> [UiRect; 4] {
+    let center_row = grid.height as u16 / 2;
+    let rects = vertical_modal_button_rects(grid, center_row - 4, 4);
+    [rects[0], rects[1], rects[2], rects[3]]
+}
+
+/// Shared hit-test rectangles for Round Over menu: `[NEXT LEVEL?, RESTART, MAIN MENU, QUIT]`.
+pub fn round_over_button_rects(grid: &GridConfig, has_next_level: bool) -> Vec<UiRect> {
+    let center_row = grid.height as u16 / 2;
+    let count = if has_next_level { 4 } else { 3 };
+    let top_row = if has_next_level {
+        center_row - 4
+    } else {
+        center_row - 2
+    };
+    vertical_modal_button_rects(grid, top_row, count)
+}
+
+fn draw_modal_panel(
+    canvas: &mut MixedCanvas,
+    grid: &GridConfig,
+    top: u16,
+    bottom: u16,
+    title: &str,
+    subtitle: &str,
+) {
+    let panel_width = 36u16;
+    let panel_left = (grid.width as u16).saturating_sub(panel_width) / 2;
+    let panel_right = panel_left + panel_width - 1;
+    let outer_rect = UiRect {
+        left: panel_left.saturating_sub(2),
+        right: panel_right + 2,
+        top: top.saturating_sub(1),
+        bottom: bottom + 1,
+    };
+    let panel_rect = UiRect {
+        left: panel_left,
+        right: panel_right,
+        top,
+        bottom,
+    };
+    draw_box(canvas, outer_rect, UI_BORDER_DIM, Some(UI_PANEL_BG));
+    draw_box(canvas, panel_rect, UI_BORDER, Some(UI_PANEL_BG));
+
+    let header_row = top as i32 + 1;
+    for (offset, character) in title.chars().enumerate() {
+        set_cell_fg_bg(
+            canvas,
+            panel_left as i32 + 2 + offset as i32,
+            header_row,
+            character,
+            UI_TEXT_MAIN,
+            UI_PANEL_BG,
+        );
+    }
+    let sub_start = panel_right as i32 - 2 - subtitle.len() as i32;
+    for (offset, character) in subtitle.chars().enumerate() {
+        set_cell_fg_bg(
+            canvas,
+            sub_start + offset as i32,
+            header_row,
+            character,
+            UI_ACCENT_GREEN,
+            UI_PANEL_BG,
+        );
+    }
+    for column in (panel_left as i32 + 2)..(panel_right as i32 - 1) {
+        let dash = if column % 2 == 0 { '-' } else { ' ' };
+        set_cell_fg_bg(canvas, column, header_row + 1, dash, UI_BORDER_DIM, UI_PANEL_BG);
+    }
+}
+
+fn draw_pause_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let grid = &game_state.config.grid;
+    let center_row = grid.height as u16 / 2;
+    let level_tag = format!("LEVEL {}", game_state.current_level_index + 1);
+    draw_modal_panel(canvas, grid, center_row - 7, center_row + 8, "PAUSED", &level_tag);
+    let rects = pause_menu_button_rects(grid);
+    let labels = ["[ RESUME ]", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"];
+    for (index, (rect, label)) in rects.iter().zip(labels.iter()).enumerate() {
+        draw_button(canvas, *rect, label, index == game_state.menu_index);
+    }
+}
+
+fn draw_round_over_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let grid = &game_state.config.grid;
+    let center_row = grid.height as u16 / 2;
+    let has_next_level = game_state.next_level_index().is_some();
+    let score_label = format!("SCORE: {}", game_state.score);
+    let top_row = if has_next_level {
+        center_row - 7
+    } else {
+        center_row - 5
+    };
+    draw_modal_panel(canvas, grid, top_row, center_row + 8, "ROUND OVER", &score_label);
+    let rects = round_over_button_rects(grid, has_next_level);
+    let labels: Vec<&str> = if has_next_level {
+        vec!["[ NEXT LEVEL ]", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"]
+    } else {
+        vec!["[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"]
+    };
+    for (index, (rect, label)) in rects.iter().zip(labels.iter()).enumerate() {
+        draw_button(canvas, *rect, label, index == game_state.menu_index);
+    }
+}
+
 fn draw_centered_text(canvas: &mut MixedCanvas, row: i32, text: &str, color: RgbColor) {
     let start_column = (canvas.width as i32 - text.len() as i32).max(0) / 2;
     for (index, character) in text.chars().enumerate() {
@@ -786,152 +1049,177 @@ fn draw_centered_text(canvas: &mut MixedCanvas, row: i32, text: &str, color: Rgb
 fn draw_fullscreen_frame(canvas: &mut MixedCanvas, top_right_label: &str) {
     let width = canvas.width as i32;
     let height = canvas.height as i32;
-    let border_color: RgbColor = (78, 84, 92);
-    let muted_gray: RgbColor = (138, 146, 154);
-
-    canvas.set_char_color(0, 0, '+', border_color);
-    canvas.set_char_color(width - 1, 0, '+', border_color);
-    canvas.set_char_color(0, height - 1, '+', border_color);
-    canvas.set_char_color(width - 1, height - 1, '+', border_color);
-    for column in 1..(width - 1) {
-        canvas.set_char_color(column, 0, '-', border_color);
-        canvas.set_char_color(column, height - 1, '-', border_color);
-    }
-    for row in 1..(height - 1) {
-        canvas.set_char_color(0, row, '|', border_color);
-        canvas.set_char_color(width - 1, row, '|', border_color);
-    }
+    let frame_rect = UiRect {
+        left: 0,
+        right: canvas.width.saturating_sub(1) as u16,
+        top: 0,
+        bottom: canvas.height.saturating_sub(1) as u16,
+    };
+    draw_box(canvas, frame_rect, UI_BORDER_DIM, None);
 
     let top_left_label = "v0.1.0";
     for (index, character) in top_left_label.chars().enumerate() {
-        canvas.set_char_color(3 + index as i32, 2, character, muted_gray);
+        canvas.set_char_color(3 + index as i32, 2, character, UI_TEXT_MUTED);
     }
     let right_start = width - 3 - top_right_label.len() as i32;
     for (index, character) in top_right_label.chars().enumerate() {
-        canvas.set_char_color(right_start + index as i32, 2, character, muted_gray);
+        canvas.set_char_color(right_start + index as i32, 2, character, UI_TEXT_MUTED);
     }
+    let _ = height;
 }
 
-fn draw_start_screen(canvas: &mut MixedCanvas, menu_index: usize) {
+fn draw_start_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: usize) {
     draw_fullscreen_frame(canvas, "LEVEL 01");
     let height = canvas.height as i32;
     let center_row = height / 2;
-    let border_color: RgbColor = (78, 84, 92);
-    let accent_green: RgbColor = (125, 168, 104);
-    let bright_white: RgbColor = (242, 246, 250);
-    let muted_gray: RgbColor = (138, 146, 154);
 
-    draw_centered_text(canvas, center_row - 8, ")       ", accent_green);
-    draw_centered_text(canvas, center_row - 7, " \\  |   ", accent_green);
-    draw_centered_text(canvas, center_row - 6, "--|---->", bright_white);
-    draw_centered_text(canvas, center_row - 5, " /  |   ", accent_green);
-    draw_centered_text(canvas, center_row - 4, ")       ", accent_green);
-    draw_centered_text(canvas, center_row - 2, "T H E   H U N T E R", bright_white);
-    draw_centered_text(canvas, center_row - 1, "------------------------", border_color);
-    draw_centered_text(canvas, center_row, "2.5D ARCHERY RANGE", muted_gray);
+    draw_centered_text(canvas, center_row - 8, ")       ", UI_ACCENT_GREEN);
+    draw_centered_text(canvas, center_row - 7, " \\  |   ", UI_ACCENT_GREEN);
+    draw_centered_text(canvas, center_row - 6, "--|---->", UI_TEXT_MAIN);
+    draw_centered_text(canvas, center_row - 5, " /  |   ", UI_ACCENT_GREEN);
+    draw_centered_text(canvas, center_row - 4, ")       ", UI_ACCENT_GREEN);
+    draw_centered_text(canvas, center_row - 2, "T H E   H U N T E R", UI_TEXT_MAIN);
+    draw_centered_text(canvas, center_row - 1, "--------------------------------------", UI_BORDER_DIM);
+    draw_centered_text(canvas, center_row, "2.5D ARCHERY RANGE", UI_TEXT_MUTED);
 
-    let menu_items = [
-        (center_row + 3, "[ START ]"),
-        (center_row + 5, "[ SETTINGS ]"),
-        (center_row + 7, "[ QUIT ]"),
-    ];
-    for (item_index, (item_row, item_label)) in menu_items.iter().enumerate() {
-        if item_index == menu_index {
-            let selected_text = format!(">  {item_label}  <");
-            draw_centered_text(canvas, *item_row, &selected_text, accent_green);
-        } else {
-            draw_centered_text(canvas, *item_row, item_label, (186, 194, 202));
-        }
+    let button_rects = start_menu_button_rects(grid);
+    let button_labels = ["[ START ]", "[ SETTINGS ]", "[ QUIT ]"];
+    for (index, (rect, label)) in button_rects.iter().zip(button_labels.iter()).enumerate() {
+        draw_button(canvas, *rect, label, index == menu_index);
     }
 
     draw_centered_text(
         canvas,
         height - 3,
-        "ARROWS / WASD: NAVIGATE   |   ENTER / SPACE / CLICK: SELECT   |   Q / ESC: QUIT",
-        muted_gray,
+        "AIM  *  HOLD TO DRAW  *  RELEASE TO FIRE  *  Q: QUIT",
+        UI_TEXT_MUTED,
     );
 }
 
-fn draw_level_select_screen(canvas: &mut MixedCanvas, menu_index: usize) {
+fn draw_level_select_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: usize) {
     draw_fullscreen_frame(canvas, "LEVEL SELECT");
     let height = canvas.height as i32;
     let center_row = height / 2;
-    let border_color: RgbColor = (78, 84, 92);
-    let accent_green: RgbColor = (125, 168, 104);
-    let bright_white: RgbColor = (242, 246, 250);
-    let muted_gray: RgbColor = (138, 146, 154);
 
-    draw_centered_text(canvas, center_row - 5, "S E L E C T   L E V E L", bright_white);
-    draw_centered_text(canvas, center_row - 4, "------------------------", border_color);
+    draw_centered_text(canvas, center_row - 5, "S E L E C T   L E V E L", UI_TEXT_MAIN);
+    draw_centered_text(canvas, center_row - 3, "--------------------------------------", UI_BORDER_DIM);
+    draw_centered_text(canvas, center_row - 2, "CHOOSE A RANGE", UI_TEXT_MUTED);
 
     let levels = available_levels();
-    for (level_index, level_entry) in levels.iter().enumerate() {
-        let item_row = center_row - 1 + (level_index as i32 * 2);
-        let item_label = format!("[ {} ]", level_entry.label);
-        if menu_index == level_index {
-            let selected_text = format!(">  {item_label}  <");
-            draw_centered_text(canvas, item_row, &selected_text, accent_green);
+    let button_rects = level_select_button_rects(grid);
+    for (index, rect) in button_rects.iter().enumerate() {
+        let label = if let Some(level_entry) = levels.get(index) {
+            format!("[ {} ]", level_entry.label)
         } else {
-            draw_centered_text(canvas, item_row, &item_label, (186, 194, 202));
-        }
-    }
-
-    let back_index = levels.len();
-    let back_row = center_row + 2 + ((levels.len().saturating_sub(1)) as i32 * 2);
-    let back_label = "[ BACK ]";
-    if menu_index == back_index {
-        let selected_text = format!(">  {back_label}  <");
-        draw_centered_text(canvas, back_row, &selected_text, accent_green);
-    } else {
-        draw_centered_text(canvas, back_row, back_label, (186, 194, 202));
+            "[ BACK ]".to_string()
+        };
+        draw_button(canvas, *rect, &label, index == menu_index);
     }
 
     draw_centered_text(
         canvas,
         height - 3,
-        "ARROWS / WASD: NAVIGATE   |   ENTER / SPACE / CLICK: SELECT   |   ESC: BACK",
-        muted_gray,
+        "ARROWS / WASD: NAVIGATE  *  ENTER / CLICK: SELECT  *  ESC: BACK",
+        UI_TEXT_MUTED,
     );
 }
 
 fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
     draw_fullscreen_frame(canvas, "SETTINGS");
+    let grid = &game_state.config.grid;
     let height = canvas.height as i32;
     let center_row = height / 2;
-    let border_color: RgbColor = (78, 84, 92);
-    let accent_green: RgbColor = (125, 168, 104);
-    let bright_white: RgbColor = (242, 246, 250);
-    let muted_gray: RgbColor = (138, 146, 154);
 
-    draw_centered_text(canvas, center_row - 5, "S E T T I N G S", bright_white);
-    draw_centered_text(canvas, center_row - 4, "------------------------", border_color);
-
-    let aim_arc_status = if game_state.show_aim_arc {
-        "[ ON]"
-    } else {
-        "[OFF]"
+    // Double-outlined centered panel matching #settings-panel on web
+    let panel_width = 40u16;
+    let panel_left = (grid.width as u16).saturating_sub(panel_width) / 2;
+    let panel_right = panel_left + panel_width - 1;
+    let outer_rect = UiRect {
+        left: panel_left.saturating_sub(2),
+        right: panel_right + 2,
+        top: (center_row - 6) as u16,
+        bottom: (center_row + 5) as u16,
     };
-    let aim_arc_label = format!("AIM ARC : {aim_arc_status}");
-    if game_state.menu_index == 0 {
-        let selected_text = format!(">  {aim_arc_label}  <");
-        draw_centered_text(canvas, center_row - 1, &selected_text, accent_green);
-    } else {
-        draw_centered_text(canvas, center_row - 1, &aim_arc_label, (186, 194, 202));
+    let panel_rect = UiRect {
+        left: panel_left,
+        right: panel_right,
+        top: (center_row - 5) as u16,
+        bottom: (center_row + 4) as u16,
+    };
+    draw_box(canvas, outer_rect, UI_BORDER_DIM, Some(UI_PANEL_BG));
+    draw_box(canvas, panel_rect, UI_BORDER, Some(UI_PANEL_BG));
+
+    let header_row = center_row - 4;
+    let title = "SETTINGS";
+    let subtitle = "OPTIONS";
+    for (offset, character) in title.chars().enumerate() {
+        set_cell_fg_bg(
+            canvas,
+            panel_left as i32 + 2 + offset as i32,
+            header_row,
+            character,
+            UI_TEXT_MAIN,
+            UI_PANEL_BG,
+        );
+    }
+    let sub_start = panel_right as i32 - 2 - subtitle.len() as i32;
+    for (offset, character) in subtitle.chars().enumerate() {
+        set_cell_fg_bg(
+            canvas,
+            sub_start + offset as i32,
+            header_row,
+            character,
+            UI_TEXT_MUTED,
+            UI_PANEL_BG,
+        );
+    }
+    for column in (panel_left as i32 + 2)..(panel_right as i32 - 1) {
+        let dash = if column % 2 == 0 { '-' } else { ' ' };
+        set_cell_fg_bg(canvas, column, center_row - 3, dash, UI_BORDER_DIM, UI_PANEL_BG);
     }
 
-    let back_label = "[ BACK ]";
-    if game_state.menu_index == 1 {
-        let selected_text = format!(">  {back_label}  <");
-        draw_centered_text(canvas, center_row + 2, &selected_text, accent_green);
+    let rects = settings_button_rects(grid);
+    let row_fg = if game_state.menu_index == 0 {
+        UI_ACCENT_GREEN
     } else {
-        draw_centered_text(canvas, center_row + 2, back_label, (186, 194, 202));
+        UI_TEXT_MAIN
+    };
+    let row_label = "AIM ARC";
+    for (offset, character) in row_label.chars().enumerate() {
+        set_cell_fg_bg(
+            canvas,
+            rects[0].left as i32 + offset as i32,
+            center_row - 1,
+            character,
+            row_fg,
+            UI_PANEL_BG,
+        );
     }
+    let toggle_text = if game_state.show_aim_arc { "[ ON]" } else { "[OFF]" };
+    let toggle_color = if game_state.show_aim_arc {
+        UI_ACCENT_GREEN
+    } else {
+        UI_TEXT_MUTED
+    };
+    let toggle_start = rects[0].right as i32 - toggle_text.len() as i32 + 1;
+    for (offset, character) in toggle_text.chars().enumerate() {
+        set_cell_fg_bg(
+            canvas,
+            toggle_start + offset as i32,
+            center_row - 1,
+            character,
+            toggle_color,
+            UI_PANEL_BG,
+        );
+    }
+
+    draw_button(canvas, rects[1], "[ DONE ]", game_state.menu_index == 1);
 
     draw_centered_text(
         canvas,
         height - 3,
-        "ARROWS / WASD: NAVIGATE   |   ENTER / SPACE / CLICK: TOGGLE   |   ESC: BACK",
-        muted_gray,
+        "ARROWS / WASD: NAVIGATE  *  ENTER / CLICK: TOGGLE  *  ESC: BACK",
+        UI_TEXT_MUTED,
     );
 }
 
@@ -942,16 +1230,23 @@ pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
     let mut canvas = MixedCanvas::new(grid.width, grid.height);
 
     match game_state.screen {
-        AppScreen::StartMenu => draw_start_screen(&mut canvas, game_state.menu_index),
-        AppScreen::LevelSelect => draw_level_select_screen(&mut canvas, game_state.menu_index),
+        AppScreen::StartMenu => draw_start_screen(&mut canvas, grid, game_state.menu_index),
+        AppScreen::LevelSelect => {
+            draw_level_select_screen(&mut canvas, grid, game_state.menu_index)
+        }
         AppScreen::Settings => draw_settings_screen(&mut canvas, game_state),
-        AppScreen::Playing => {
+        AppScreen::Playing | AppScreen::Paused => {
             draw_background_and_ground(&mut canvas, game_state);
             draw_round_clock(&mut canvas, game_state);
             draw_target(&mut canvas, game_state);
             draw_archer(&mut canvas, game_state);
             draw_flying_arrow(&mut canvas, game_state);
             draw_hud(&mut canvas, game_state);
+            if game_state.screen == AppScreen::Paused {
+                draw_pause_menu(&mut canvas, game_state);
+            } else if game_state.round_over {
+                draw_round_over_menu(&mut canvas, game_state);
+            }
         }
     }
     encode_mixed_ansi(&canvas, frame_output);

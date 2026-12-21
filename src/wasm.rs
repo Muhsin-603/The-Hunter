@@ -1,8 +1,8 @@
 use std::cell::RefCell;
 
 use crate::assets::render_frame;
-use crate::engine::GameState;
-use crate::levels::{level_by_index, LevelConfig};
+use crate::engine::{AppScreen, GameState};
+use crate::levels::LevelConfig;
 
 thread_local! {
     static WASM_GAME_STATE: RefCell<GameState> =
@@ -20,11 +20,53 @@ pub extern "C" fn wasm_init() {
 
 #[no_mangle]
 pub extern "C" fn wasm_load_level(level_index: u32) {
-    if let Some(level_config) = level_by_index(level_index as usize) {
-        WASM_GAME_STATE.with(|state_cell| {
-            state_cell.borrow_mut().load_level(level_config);
-        });
-    }
+    WASM_GAME_STATE.with(|state_cell| {
+        state_cell.borrow_mut().load_level_index(level_index as usize);
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_pause() {
+    WASM_GAME_STATE.with(|state_cell| {
+        state_cell.borrow_mut().pause();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_resume() {
+    WASM_GAME_STATE.with(|state_cell| {
+        state_cell.borrow_mut().resume();
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_is_paused() -> u32 {
+    WASM_GAME_STATE.with(|state_cell| u32::from(state_cell.borrow().screen == AppScreen::Paused))
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_has_next_level() -> u32 {
+    WASM_GAME_STATE.with(|state_cell| u32::from(state_cell.borrow().next_level_index().is_some()))
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_next_level() {
+    WASM_GAME_STATE.with(|state_cell| {
+        let mut game_state = state_cell.borrow_mut();
+        if let Some(next_index) = game_state.next_level_index() {
+            game_state.load_level_index(next_index);
+        }
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_score() -> u32 {
+    WASM_GAME_STATE.with(|state_cell| state_cell.borrow().score)
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_current_level_index() -> u32 {
+    WASM_GAME_STATE.with(|state_cell| state_cell.borrow().current_level_index as u32)
 }
 
 #[no_mangle]

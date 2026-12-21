@@ -57,12 +57,17 @@
 ### Features
 
 - 2.5D isometric range (`120x30` grid) with mixed ASCII + Braille shading
-- Selective-color player (`p-draw-0..3`) and arrow sprites over a grayscale world
-- 4-stage bow draw/release animation with comic micro-shake
+- Selective-color player (`p-draw-0..3`), standing target, and floating target sprites over a grayscale world
+- 4-stage bow draw/release animation with comic micro-shake and hold-stamina drain
+- Rotating arrows that flex with power/speed and stick into moving or static targets
+- Combined sun-clock `15s` round timer at top center with shrinking dial and sweeping hand
+- White-gradient rectangular `PWR` and `HLD` HUD bars at top right
 - Shifting wind (sine wave and gust patterns, configurable per level)
 - Concentric ring scoring (`10 / 5 / 2` points) with limited arrows (`5` default)
+- Data-driven level configs in `src/levels.rs` (**Level 1** static target, **Level 2** constant-speed floating patrol target)
 - Live 3D ballistic arc preview with ground shadow and `[+]` target-lock marker
-- Offline-capable Landscape PWA with movable/resizable phone joystick
+- Unified Start, Level Select, Settings, Pause, and Round Over menus (with conditional `Next Level`) across `.exe` and web
+- Offline-capable Landscape PWA (network-first service worker) with movable/resizable phone joystick
 - Minimal dependencies (`crossterm` on desktop only; zero extra crates on WASM)
 
 <!-- EDIT: Add or remove feature items as you add levels -->
@@ -82,7 +87,7 @@
 | :--- | :--- |
 | **Web / Android PWA** | Open [https://muhsin-603.github.io/The-Hunter-/](https://muhsin-603.github.io/The-Hunter-/) (HTTPS supports offline install) |
 | **Offline Single File** | Double-click `standalone/the-hunter.html` in any browser (no server required) |
-| **Windows Terminal** | Run `.\target\release\the-hunter.exe` (local testing) |
+| **Windows Terminal** | Run `.\standalone\the-hunter.exe` or `.\target\release\the-hunter.exe` (local testing) |
 
 <!-- EDIT: Add Android APK or itch.io links here -->
 <!-- | **Android APK** | [Download link](#) | -->
@@ -97,8 +102,8 @@
 | :--- | :--- |
 | Aim | Mouse move (or `W` `A` `S` `D`) |
 | Charge / Fire | Hold `Left Click` or `Space`, release to fire |
-| Reset round | `R` (or top-right `R` button on web) |
-| Quit (`.exe`) | `Q` or `Esc` |
+| Pause Menu | `Esc`, `P`, or `Q` (or top-right `II` button on web) — `Resume`, `Restart`, `Main Menu`, `Quit` |
+| Menu Navigation | Arrow keys, `W` `A` `S` `D`, mouse hover/click, `Enter` / `Space` to select |
 
 ### Phone / Touch (Web PWA)
 
@@ -107,6 +112,7 @@
 | Aim & Charge | Pull joystick (default bottom-left); pull distance sets power |
 | Fire | Release joystick |
 | Direct Touch | Tap/drag anywhere on canvas, release to fire |
+| Pause Menu | Tap `II` (top-right) for `Resume`, `Restart`, `Main Menu`, `Quit` |
 | Customize Joystick | Tap `⚙` (top-right) to toggle, resize (`80–200px`), move anywhere, or reset layout |
 
 > [!TIP]
@@ -123,22 +129,24 @@
 The-Hunter/
 ├── src/
 │   ├── engine.rs          # Pure simulation, physics, shifting wind, projection, scoring
-│   ├── assets.rs          # Mixed ASCII/Braille/half-block renderer & HUD
-│   ├── sixel_sprites.rs   # Baked selective-color player & arrow sprite arrays
+│   ├── levels.rs          # Data-driven level configs (Level 1, Level 2) & target motion
+│   ├── assets.rs          # Mixed ASCII/Braille/half-block renderer, sun-clock, HUD & menus
+│   ├── sixel_sprites.rs   # Baked selective-color player & target sprite arrays
 │   ├── wasm.rs            # Raw extern "C" exports for WebAssembly
 │   ├── lib.rs             # Crate library root
 │   └── main.rs            # Windows terminal loop (crossterm)
 ├── tests/
-│   └── engine_tests.rs    # Unit, regression, WASM, and native/WASM parity tests
+│   └── engine_tests.rs    # Unit, regression, menu, WASM, and native/WASM parity tests
 ├── web/
-│   ├── index.html         # Canvas host, touch joystick, settings menu
+│   ├── index.html         # Canvas host, touch joystick, Start/Level/Settings/Pause/Round Over UI
 │   ├── manifest.json      # Fullscreen landscape PWA manifest
-│   ├── sw.js              # Offline cache-first service worker
+│   ├── sw.js              # Network-first offline service worker
 │   ├── icon.svg           # App icon
 │   └── the_hunter.wasm    # Compiled Rust WASM module
-├── standalone/
-│   └── the-hunter.html    # Self-contained offline HTML (base64-embedded WASM)
-├── assets/                # Source player & arrow PNG assets
+├── standalone/            # Git-ignored local standalone outputs
+│   ├── the-hunter.html    # Self-contained offline HTML (base64-embedded WASM)
+│   └── the-hunter.exe     # Copy of release Windows executable
+├── assets/                # Source player & target PNG assets (incl. target-floating.png)
 ├── ref/                   # Visual reference images
 ├── architecture/          # Architecture notes (lvl-1-arch.md)
 ├── GEMINI.md / AGENTS.md  # Project rules & coding guidelines
@@ -188,12 +196,15 @@ The-Hunter/
 
 ## Roadmap
 
-- [x] Level 1 range, ballistics, shifting wind, ring scoring (This is not real level 1, basic testing only)
-- [x] Selective-color player draw/release animation & arrow sprite
-- [x] WebAssembly + offline Landscape PWA + GitHub Pages deploy
-- [x] Self-contained standalone HTML
+- [x] Level 1 range, ballistics, shifting wind, ring scoring
+- [x] Selective-color player draw/release animation, standing target & flexing/stuck arrows
+- [x] Combined sun-clock `15s` round timer & hold-stamina drain mechanic
+- [x] Unified Start, Level Select, Settings, Pause & Round Over menus (`.exe` & web)
+- [x] Data-driven `src/levels.rs` + Level 2 constant-speed floating target
+- [x] WebAssembly + offline Landscape PWA (network-first SW) + GitHub Pages deploy
+- [x] Self-contained standalone HTML & `.exe` sync
 - [x] Movable & resizable phone joystick
-- [ ] Level 2+ (new wind patterns, target distances, moving targets)
+- [ ] Level 3+ (new wind patterns, target distances, obstacles)
 - [ ] Android `.apk` wrapper
 - [ ] Sound effects / feedback
 - [ ] <!-- EDIT: Add your next planned feature -->

@@ -11,7 +11,10 @@ use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
 };
 
-use the_hunter::assets::render_frame;
+use the_hunter::assets::{
+    level_select_button_rects, pause_menu_button_rects, render_frame, round_over_button_rects,
+    settings_button_rects, start_menu_button_rects,
+};
 use the_hunter::engine::{AppScreen, GameState};
 use the_hunter::levels::{available_levels, LevelConfig};
 
@@ -47,70 +50,122 @@ fn main() -> io::Result<()> {
         while poll(Duration::ZERO)? {
             match read()? {
                 Event::Mouse(mouse_event) => {
-                    let center_row = game_state.config.grid.height as u16 / 2;
+                    let grid = &game_state.config.grid;
                     if game_state.screen == AppScreen::StartMenu {
+                        let rects = start_menu_button_rects(grid);
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
-                            if mouse_event.row == center_row + 3 {
+                            if rects[0].contains(mouse_event.column, mouse_event.row) {
                                 game_state.screen = AppScreen::LevelSelect;
                                 game_state.menu_index = 0;
-                            } else if mouse_event.row == center_row + 5 {
+                            } else if rects[1].contains(mouse_event.column, mouse_event.row) {
                                 game_state.screen = AppScreen::Settings;
                                 game_state.menu_index = 0;
-                            } else if mouse_event.row == center_row + 7 {
+                            } else if rects[2].contains(mouse_event.column, mouse_event.row) {
                                 return Ok(());
                             }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
-                            if mouse_event.row == center_row + 3 {
-                                game_state.menu_index = 0;
-                            } else if mouse_event.row == center_row + 5 {
-                                game_state.menu_index = 1;
-                            } else if mouse_event.row == center_row + 7 {
-                                game_state.menu_index = 2;
+                            for (index, rect) in rects.iter().enumerate() {
+                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                    game_state.menu_index = index;
+                                }
                             }
                         }
                         continue;
                     }
                     if game_state.screen == AppScreen::LevelSelect {
                         let levels = available_levels();
-                        let back_row = center_row + 2 + ((levels.len().saturating_sub(1)) as u16 * 2);
+                        let rects = level_select_button_rects(grid);
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
-                            for (level_index, level_entry) in levels.iter().enumerate() {
-                                let item_row = center_row - 1 + (level_index as u16 * 2);
-                                if mouse_event.row == item_row {
-                                    game_state.load_level(level_entry.config);
+                            for (index, rect) in rects.iter().enumerate() {
+                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                    if index < levels.len() {
+                                        game_state.load_level_index(index);
+                                    } else {
+                                        game_state.screen = AppScreen::StartMenu;
+                                        game_state.menu_index = 0;
+                                    }
                                     break;
                                 }
                             }
-                            if mouse_event.row == back_row {
-                                game_state.screen = AppScreen::StartMenu;
-                                game_state.menu_index = 0;
-                            }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
-                            for level_index in 0..levels.len() {
-                                let item_row = center_row - 1 + (level_index as u16 * 2);
-                                if mouse_event.row == item_row {
-                                    game_state.menu_index = level_index;
+                            for (index, rect) in rects.iter().enumerate() {
+                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                    game_state.menu_index = index;
                                 }
                             }
-                            if mouse_event.row == back_row {
-                                game_state.menu_index = levels.len();
+                        }
+                        continue;
+                    }
+                    if game_state.screen == AppScreen::Paused {
+                        let rects = pause_menu_button_rects(grid);
+                        if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
+                            if rects[0].contains(mouse_event.column, mouse_event.row) {
+                                game_state.resume();
+                            } else if rects[1].contains(mouse_event.column, mouse_event.row) {
+                                game_state.reset();
+                            } else if rects[2].contains(mouse_event.column, mouse_event.row) {
+                                game_state.reset();
+                                game_state.screen = AppScreen::StartMenu;
+                                game_state.menu_index = 0;
+                            } else if rects[3].contains(mouse_event.column, mouse_event.row) {
+                                return Ok(());
+                            }
+                        } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
+                            for (index, rect) in rects.iter().enumerate() {
+                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                    game_state.menu_index = index;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if game_state.screen == AppScreen::Playing && game_state.round_over {
+                        let next_level = game_state.next_level_index();
+                        let rects = round_over_button_rects(grid, next_level.is_some());
+                        if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
+                            for (index, rect) in rects.iter().enumerate() {
+                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                    let action_index = if next_level.is_some() { index } else { index + 1 };
+                                    match action_index {
+                                        0 => {
+                                            if let Some(next_idx) = next_level {
+                                                game_state.load_level_index(next_idx);
+                                            }
+                                        }
+                                        1 => game_state.reset(),
+                                        2 => {
+                                            game_state.reset();
+                                            game_state.screen = AppScreen::StartMenu;
+                                            game_state.menu_index = 0;
+                                        }
+                                        _ => return Ok(()),
+                                    }
+                                    break;
+                                }
+                            }
+                        } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
+                            for (index, rect) in rects.iter().enumerate() {
+                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                    game_state.menu_index = index;
+                                }
                             }
                         }
                         continue;
                     }
                     if game_state.screen == AppScreen::Settings {
+                        let rects = settings_button_rects(grid);
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
-                            if mouse_event.row == center_row - 1 {
+                            if rects[0].contains(mouse_event.column, mouse_event.row) {
                                 game_state.show_aim_arc = !game_state.show_aim_arc;
-                            } else if mouse_event.row == center_row + 2 {
+                            } else if rects[1].contains(mouse_event.column, mouse_event.row) {
                                 game_state.screen = AppScreen::StartMenu;
                                 game_state.menu_index = 1;
                             }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
-                            if mouse_event.row == center_row - 1 {
-                                game_state.menu_index = 0;
-                            } else if mouse_event.row == center_row + 2 {
-                                game_state.menu_index = 1;
+                            for (index, rect) in rects.iter().enumerate() {
+                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                    game_state.menu_index = index;
+                                }
                             }
                         }
                         continue;
@@ -168,11 +223,72 @@ fn main() -> io::Result<()> {
                                 | KeyCode::Char('s' | 'S' | 'd' | 'D') => game_state.menu_next(),
                                 KeyCode::Enter | KeyCode::Char(' ') => {
                                     let levels = available_levels();
-                                    if let Some(selected_level) = levels.get(game_state.menu_index) {
-                                        game_state.load_level(selected_level.config);
+                                    if game_state.menu_index < levels.len() {
+                                        game_state.load_level_index(game_state.menu_index);
                                     } else {
                                         game_state.screen = AppScreen::StartMenu;
                                         game_state.menu_index = 0;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        continue;
+                    }
+                    if game_state.screen == AppScreen::Paused {
+                        if key_event.kind == KeyEventKind::Press {
+                            match key_event.code {
+                                KeyCode::Esc | KeyCode::Char('p' | 'P') => game_state.resume(),
+                                KeyCode::Up
+                                | KeyCode::Left
+                                | KeyCode::Char('w' | 'W' | 'a' | 'A') => game_state.menu_prev(),
+                                KeyCode::Down
+                                | KeyCode::Right
+                                | KeyCode::Char('s' | 'S' | 'd' | 'D') => game_state.menu_next(),
+                                KeyCode::Enter | KeyCode::Char(' ') => match game_state.menu_index {
+                                    0 => game_state.resume(),
+                                    1 => game_state.reset(),
+                                    2 => {
+                                        game_state.reset();
+                                        game_state.screen = AppScreen::StartMenu;
+                                        game_state.menu_index = 0;
+                                    }
+                                    _ => return Ok(()),
+                                },
+                                _ => {}
+                            }
+                        }
+                        continue;
+                    }
+                    if game_state.screen == AppScreen::Playing && game_state.round_over {
+                        if key_event.kind == KeyEventKind::Press {
+                            match key_event.code {
+                                KeyCode::Up
+                                | KeyCode::Left
+                                | KeyCode::Char('w' | 'W' | 'a' | 'A') => game_state.menu_prev(),
+                                KeyCode::Down
+                                | KeyCode::Right
+                                | KeyCode::Char('s' | 'S' | 'd' | 'D') => game_state.menu_next(),
+                                KeyCode::Enter | KeyCode::Char(' ') => {
+                                    let next_level = game_state.next_level_index();
+                                    let action_index = if next_level.is_some() {
+                                        game_state.menu_index
+                                    } else {
+                                        game_state.menu_index + 1
+                                    };
+                                    match action_index {
+                                        0 => {
+                                            if let Some(next_idx) = next_level {
+                                                game_state.load_level_index(next_idx);
+                                            }
+                                        }
+                                        1 => game_state.reset(),
+                                        2 => {
+                                            game_state.reset();
+                                            game_state.screen = AppScreen::StartMenu;
+                                            game_state.menu_index = 0;
+                                        }
+                                        _ => return Ok(()),
                                     }
                                 }
                                 _ => {}
@@ -207,10 +323,10 @@ fn main() -> io::Result<()> {
                         continue;
                     }
                     match (key_event.code, key_event.kind) {
-                        (KeyCode::Char('q' | 'Q') | KeyCode::Esc, KeyEventKind::Press) => {
-                            return Ok(())
-                        }
-                        (KeyCode::Char('r' | 'R'), KeyEventKind::Press) => game_state.reset(),
+                        (
+                            KeyCode::Char('q' | 'Q' | 'p' | 'P') | KeyCode::Esc,
+                            KeyEventKind::Press,
+                        ) => game_state.pause(),
                         (KeyCode::Char(' '), KeyEventKind::Press) => game_state.start_charge(),
                         (KeyCode::Char(' '), KeyEventKind::Release) => game_state.release_fire(),
                         (KeyCode::Char('w' | 'W'), KeyEventKind::Press | KeyEventKind::Repeat) => {

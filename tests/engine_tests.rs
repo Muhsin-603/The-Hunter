@@ -1,4 +1,7 @@
-use the_hunter::assets::render_frame;
+use the_hunter::assets::{
+    level_select_button_rects, pause_menu_button_rects, render_frame, round_over_button_rects,
+    settings_button_rects, start_menu_button_rects,
+};
 use the_hunter::engine::{
     arrow_screen_angle, comic_shake, launch_velocity, project_iso, score_target_hit,
     target_position_at, wind_at, AppScreen, ArcherPose, Arrow, GameState, Vec3,
@@ -436,7 +439,7 @@ fn start_menu_blocks_charging_and_renders_title_card() {
     game_state.menu_index = 0;
     let mut settings_output = String::new();
     render_frame(&game_state, &mut settings_output);
-    assert!(settings_output.contains("S E T T I N G S"));
+    assert!(settings_output.contains("SETTINGS"));
     assert!(settings_output.contains("AIM ARC"));
 }
 
@@ -516,6 +519,55 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
     assert_eq!(wasm_is_round_over(), 0);
     wasm_load_level(1);
     assert_eq!(wasm_is_round_over(), 0);
+}
+
+#[test]
+fn desktop_menus_match_web_design_and_expose_consistent_hit_rects() {
+    let grid = GridConfig::default();
+    let mut game_state = GameState::new(LevelConfig::level_1());
+    let web_index_html =
+        std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
+
+    // Start menu matches web labels & exposes 3 horizontal non-overlapping buttons
+    game_state.screen = AppScreen::StartMenu;
+    game_state.menu_index = 0;
+    let mut start_frame = String::new();
+    render_frame(&game_state, &mut start_frame);
+    for expected in ["v0.1.0", "LEVEL 01", "2.5D ARCHERY RANGE", "[ START ]", "[ SETTINGS ]", "[ QUIT ]"] {
+        assert!(start_frame.contains(expected), "start menu missing {expected}");
+    }
+    assert!(web_index_html.contains("2.5D ARCHERY RANGE"));
+    assert!(web_index_html.contains("[ START ]"));
+    assert!(web_index_html.contains("[ SETTINGS ]"));
+    let start_rects = start_menu_button_rects(&grid);
+    assert_eq!(start_rects[0].top, start_rects[1].top);
+    assert!(start_rects[0].right < start_rects[1].left);
+    assert!(start_rects[1].right < start_rects[2].left);
+
+    // Level select matches web labels & exposes horizontal buttons for every level + back
+    game_state.screen = AppScreen::LevelSelect;
+    game_state.menu_index = 0;
+    let mut level_frame = String::new();
+    render_frame(&game_state, &mut level_frame);
+    for expected in ["LEVEL SELECT", "CHOOSE A RANGE", "[ LEVEL 1 ]", "[ LEVEL 2 ]", "[ BACK ]"] {
+        assert!(level_frame.contains(expected), "level select missing {expected}");
+        assert!(web_index_html.contains(expected), "web/index.html missing {expected}");
+    }
+    let level_rects = level_select_button_rects(&grid);
+    assert_eq!(level_rects.len(), available_levels().len() + 1);
+    assert_eq!(level_rects[0].top, level_rects[1].top);
+    assert!(level_rects[0].right < level_rects[1].left);
+
+    // Settings matches web centered panel aesthetic (header, toggle, DONE button)
+    game_state.screen = AppScreen::Settings;
+    game_state.menu_index = 0;
+    let mut settings_frame = String::new();
+    render_frame(&game_state, &mut settings_frame);
+    for expected in ["SETTINGS", "AIM ARC", "[ ON]", "[ DONE ]"] {
+        assert!(settings_frame.contains(expected), "settings missing {expected}");
+    }
+    let settings_rects = settings_button_rects(&grid);
+    assert!(settings_rects[0].bottom < settings_rects[1].top);
 }
 
 #[test]
@@ -637,4 +689,87 @@ fn web_bundle_matches_levels_and_avoids_stale_cache_first_sw() {
             .any(|window| window == wasm_load_level_export),
         "web/the_hunter.wasm must export wasm_load_level"
     );
+}
+
+#[test]
+fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
+    let grid = GridConfig::default();
+    let mut game_state = GameState::new(LevelConfig::level_1());
+    assert!(game_state.load_level_index(0));
+    assert_eq!(game_state.next_level_index(), Some(1));
+
+    // Pause freezes round timer and blocks charging
+    let time_before_pause = game_state.round_time_remaining;
+    game_state.pause();
+    assert_eq!(game_state.screen, AppScreen::Paused);
+    game_state.start_charge();
+    assert!(!game_state.charging);
+    game_state.tick(3.0);
+    assert!((game_state.round_time_remaining - time_before_pause).abs() < 1e-4);
+
+    let mut pause_frame = String::new();
+    render_frame(&game_state, &mut pause_frame);
+    for expected in ["PAUSED", "[ RESUME ]", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"] {
+        assert!(pause_frame.contains(expected), "pause menu missing {expected}");
+    }
+    let pause_rects = pause_menu_button_rects(&grid);
+    assert!(pause_rects[0].bottom < pause_rects[1].top);
+    assert!(pause_rects[1].bottom < pause_rects[2].top);
+    assert!(pause_rects[2].bottom < pause_rects[3].top);
+
+    game_state.resume();
+    assert_eq!(game_state.screen, AppScreen::Playing);
+
+    // Round Over on Level 1 shows NEXT LEVEL
+    game_state.round_over = true;
+    game_state.menu_index = 0;
+    let mut level_1_over_frame = String::new();
+    render_frame(&game_state, &mut level_1_over_frame);
+    for expected in [
+        "ROUND OVER",
+        "[ NEXT LEVEL ]",
+        "[ RESTART ]",
+        "[ MAIN MENU ]",
+        "[ QUIT ]",
+    ] {
+        assert!(
+            level_1_over_frame.contains(expected),
+            "level 1 round-over missing {expected}"
+        );
+    }
+    assert_eq!(round_over_button_rects(&grid, true).len(), 4);
+
+    // Round Over on Level 2 (last level) omits NEXT LEVEL
+    assert!(game_state.load_level_index(1));
+    assert_eq!(game_state.next_level_index(), None);
+    game_state.round_over = true;
+    game_state.menu_index = 0;
+    let mut level_2_over_frame = String::new();
+    render_frame(&game_state, &mut level_2_over_frame);
+    assert!(!level_2_over_frame.contains("[ NEXT LEVEL ]"));
+    for expected in ["ROUND OVER", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"] {
+        assert!(
+            level_2_over_frame.contains(expected),
+            "level 2 round-over missing {expected}"
+        );
+    }
+    assert_eq!(round_over_button_rects(&grid, false).len(), 3);
+
+    // Web UI exposes the same pause & round-over options
+    let web_index_html =
+        std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
+    for expected in [
+        "pause-backdrop",
+        "round-over-backdrop",
+        "[ RESUME ]",
+        "[ NEXT LEVEL ]",
+        "[ RESTART ]",
+        "[ MAIN MENU ]",
+        "[ QUIT ]",
+    ] {
+        assert!(
+            web_index_html.contains(expected),
+            "web/index.html missing {expected}"
+        );
+    }
 }
