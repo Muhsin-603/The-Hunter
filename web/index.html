@@ -1123,7 +1123,9 @@
       function animationFrame(currentTime) {
         const deltaSeconds = Math.min(0.1, (currentTime - previousFrameTime) / 1000);
         previousFrameTime = currentTime;
-        exports.wasm_tick(deltaSeconds);
+        if (isGameStarted) {
+          exports.wasm_tick(deltaSeconds);
+        }
 
         const byteLength = exports.wasm_render_frame();
         const bytePointer = exports.wasm_frame_ptr();

@@ -558,3 +558,83 @@ fn level_2_floating_target_moves_at_constant_speed_within_bounds() {
     render_frame(&game_state, &mut frame_output);
     assert!(!frame_output.contains("\x1bP"));
 }
+
+#[test]
+fn native_and_wasm_match_one_to_one_on_both_levels_and_clock() {
+    for (level_index, level_entry) in available_levels().iter().enumerate() {
+        let mut native_state = GameState::new(level_entry.config);
+        native_state.screen = AppScreen::Playing;
+        native_state.tick(3.5);
+
+        let mut native_frame = String::new();
+        render_frame(&native_state, &mut native_frame);
+
+        wasm_init();
+        wasm_load_level(level_index as u32);
+        wasm_tick(0.1);
+        for _ in 0..34 {
+            wasm_tick(0.1);
+        }
+
+        let wasm_len = wasm_render_frame();
+        let wasm_bytes = unsafe { std::slice::from_raw_parts(wasm_frame_ptr(), wasm_len) };
+        let wasm_frame =
+            std::str::from_utf8(wasm_bytes).expect("WASM frame output must be valid UTF-8");
+
+        assert_eq!(
+            native_frame, wasm_frame,
+            "native and WASM frames diverged on {}",
+            level_entry.label
+        );
+    }
+}
+
+#[test]
+fn web_bundle_matches_levels_and_avoids_stale_cache_first_sw() {
+    let service_worker_source =
+        std::fs::read_to_string("web/sw.js").expect("web/sw.js must exist");
+    let fetch_handler = service_worker_source
+        .split("addEventListener(\"fetch\"")
+        .nth(1)
+        .expect("web/sw.js must define a fetch listener");
+    let fetch_pos = fetch_handler
+        .find("fetch(")
+        .expect("web/sw.js fetch handler must call fetch()");
+    let cache_match_pos = fetch_handler
+        .find("caches.match(")
+        .expect("web/sw.js fetch handler must fall back to caches.match() offline");
+    assert!(
+        fetch_pos < cache_match_pos,
+        "web/sw.js must be network-first so web updates reach users immediately"
+    );
+
+    let web_index_html =
+        std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
+    for (level_index, level_entry) in available_levels().iter().enumerate() {
+        let expected_label = format!("[ {} ]", level_entry.label);
+        let expected_loader = format!("exports.wasm_load_level({level_index})");
+        assert!(
+            web_index_html.contains(&expected_label),
+            "web/index.html missing button for {}",
+            level_entry.label
+        );
+        assert!(
+            web_index_html.contains(&expected_loader),
+            "web/index.html missing loader call {expected_loader}"
+        );
+    }
+
+    let wasm_bytes =
+        std::fs::read("web/the_hunter.wasm").expect("web/the_hunter.wasm must exist");
+    assert!(
+        wasm_bytes.starts_with(b"\0asm"),
+        "web/the_hunter.wasm must be a valid WebAssembly binary"
+    );
+    let wasm_load_level_export = b"wasm_load_level";
+    assert!(
+        wasm_bytes
+            .windows(wasm_load_level_export.len())
+            .any(|window| window == wasm_load_level_export),
+        "web/the_hunter.wasm must export wasm_load_level"
+    );
+}

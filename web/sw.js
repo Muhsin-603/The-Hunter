@@ -1,4 +1,4 @@
-const CACHE_NAME = "the-hunter-offline-v20";
+const CACHE_NAME = "the-hunter-offline-v21";
 const OFFLINE_ASSETS = [
   "./",
   "./index.html",
@@ -29,8 +29,14 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   event.respondWith(
-    caches.match(event.request).then(
-      (cachedResponse) => cachedResponse || fetch(event.request)
-    )
+    fetch(event.request)
+      .then((networkResponse) => {
+        if (networkResponse && networkResponse.ok && event.request.method === "GET") {
+          const responseCopy = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseCopy));
+        }
+        return networkResponse;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
