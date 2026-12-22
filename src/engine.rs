@@ -77,6 +77,7 @@ pub struct Seagull {
     pub pos: Vec3,
     pub vel: Vec3,
     pub facing_right: bool,
+    pub travel_direction: f32,
     pub anim_time: f32,
     pub phase: SeagullPhase,
 }
@@ -144,6 +145,7 @@ pub struct GameState {
     pub poles: Vec<PoleState>,
     pub seagulls: Vec<Seagull>,
     pub seagull_spawn_timer: f32,
+    pub seagull_spawn_count: u32,
     pub time: f32,
     pub round_time_remaining: f32,
     pub round_over: bool,
@@ -177,6 +179,7 @@ impl GameState {
             poles,
             seagulls: Vec::with_capacity(6),
             seagull_spawn_timer,
+            seagull_spawn_count: 0,
             time: 0.0,
             round_time_remaining: config.round_duration_seconds,
             round_over: false,
@@ -538,9 +541,41 @@ impl GameState {
         self.preview_trajectory_with_hit(step_count).0
     }
 
+    fn nearest_empty_pole_index(&self, origin_x: f32) -> Option<usize> {
+        self.poles
+            .iter()
+            .enumerate()
+            .filter(|(_, pole)| pole.is_empty)
+            .min_by(|(_, left_pole), (_, right_pole)| {
+                let left_distance = (left_pole.base_pos.x - origin_x).abs();
+                let right_distance = (right_pole.base_pos.x - origin_x).abs();
+                left_distance.total_cmp(&right_distance)
+            })
+            .map(|(index, _)| index)
+    }
+
+    fn next_seagull_direction(&self) -> f32 {
+        // Alternate deterministically with a frame-rate-independent pseudo-random twist
+        let mut seed = self
+            .seagull_spawn_count
+            .wrapping_mul(747796405)
+            .wrapping_add(2891336453);
+        seed = ((seed >> ((seed >> 28).wrapping_add(4))) ^ seed).wrapping_mul(277803737);
+        seed ^= seed >> 22;
+        if (self.seagull_spawn_count + (seed & 1)) % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        }
+    }
+
     fn spawn_seagull(&mut self) {
-        let free_pole_index = self.poles.iter().position(|pole| pole.is_empty);
-        let spawn_position = Vec3::new(-3.0, 0.0, 3.8);
+        let travel_direction = self.next_seagull_direction();
+        self.seagull_spawn_count = self.seagull_spawn_count.wrapping_add(1);
+        let going_right = travel_direction > 0.0;
+        let spawn_x = if going_right { -3.0 } else { 22.0 };
+        let free_pole_index = self.nearest_empty_pole_index(spawn_x);
+        let spawn_position = Vec3::new(spawn_x, 0.0, 3.8);
         let phase = if let Some(pole_index) = free_pole_index {
             self.poles[pole_index].is_empty = false;
             SeagullPhase::Approaching { pole_index }
@@ -549,8 +584,9 @@ impl GameState {
         };
         self.seagulls.push(Seagull {
             pos: spawn_position,
-            vel: Vec3::new(SEAGULL_FLIGHT_SPEED, 0.0, 0.0),
-            facing_right: true,
+            vel: Vec3::new(SEAGULL_FLIGHT_SPEED * travel_direction, 0.0, 0.0),
+            facing_right: going_right,
+            travel_direction,
             anim_time: 0.0,
             phase,
         });
@@ -566,7 +602,8 @@ impl GameState {
         let mut index = 0;
         while index < self.seagulls.len() {
             let mut remove_current = false;
-            let free_pole_if_needed = self.poles.iter().position(|pole| pole.is_empty);
+            let current_x = self.seagulls[index].pos.x;
+            let free_pole_if_needed = self.nearest_empty_pole_index(current_x);
             let mut claim_pole: Option<usize> = None;
             let mut release_pole: Option<usize> = None;
 
@@ -608,8 +645,12 @@ impl GameState {
                             claim_pole = Some(pole_index);
                             seagull.phase = SeagullPhase::Approaching { pole_index };
                         } else if wait_timer >= SEAGULL_WAIT_DURATION_SECONDS {
-                            seagull.facing_right = true;
-                            seagull.vel = Vec3::new(SEAGULL_FLIGHT_SPEED, 0.0, 0.4);
+                            seagull.facing_right = seagull.travel_direction > 0.0;
+                            seagull.vel = Vec3::new(
+                                SEAGULL_FLIGHT_SPEED * seagull.travel_direction,
+                                0.0,
+                                0.4,
+                            );
                             seagull.phase = SeagullPhase::FlyingAway;
                         } else {
                             // Circle gently above waiting zone
@@ -641,7 +682,7 @@ impl GameState {
                     SeagullPhase::Perched { pole_index, timer } => {
                         let next_timer = timer - delta_seconds;
                         if next_timer <= 0.0 {
-                            seagull.facing_right = true;
+                            seagull.facing_right = seagull.travel_direction > 0.0;
                             seagull.phase = SeagullPhase::TakingOff {
                                 pole_index,
                                 timer: SEAGULL_TRANSITION_SECONDS,
@@ -656,11 +697,15 @@ impl GameState {
                     SeagullPhase::TakingOff { pole_index, timer } => {
                         let next_timer = timer - delta_seconds;
                         seagull.pos.z += 1.6 * delta_seconds;
-                        seagull.pos.x += 2.2 * delta_seconds;
+                        seagull.pos.x += 2.2 * seagull.travel_direction * delta_seconds;
                         if next_timer <= 0.0 {
                             release_pole = Some(pole_index);
-                            seagull.facing_right = true;
-                            seagull.vel = Vec3::new(SEAGULL_FLIGHT_SPEED, 0.0, 0.8);
+                            seagull.facing_right = seagull.travel_direction > 0.0;
+                            seagull.vel = Vec3::new(
+                                SEAGULL_FLIGHT_SPEED * seagull.travel_direction,
+                                0.0,
+                                0.8,
+                            );
                             seagull.phase = SeagullPhase::FlyingAway;
                         } else {
                             seagull.phase = SeagullPhase::TakingOff {
@@ -670,10 +715,12 @@ impl GameState {
                         }
                     }
                     SeagullPhase::FlyingAway => {
-                        seagull.facing_right = true;
+                        seagull.facing_right = seagull.travel_direction > 0.0;
                         seagull.pos.x += seagull.vel.x * delta_seconds;
                         seagull.pos.z += seagull.vel.z * delta_seconds;
-                        if seagull.pos.x > 22.0 {
+                        if (seagull.travel_direction > 0.0 && seagull.pos.x > 22.0)
+                            || (seagull.travel_direction < 0.0 && seagull.pos.x < -4.0)
+                        {
                             remove_current = true;
                         }
                     }

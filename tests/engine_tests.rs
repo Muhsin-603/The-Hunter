@@ -843,6 +843,7 @@ fn seagull_hit_scoring_and_ground_vanish_free_pole_immediately() {
         pos: Vec3::new(10.0, 0.0, 3.0),
         vel: Vec3::new(2.0, 0.0, 0.0),
         facing_right: true,
+        travel_direction: 1.0,
         anim_time: 0.0,
         phase: SeagullPhase::FlyingAway,
     };
@@ -868,6 +869,7 @@ fn seagull_hit_scoring_and_ground_vanish_free_pole_immediately() {
         pos: Vec3::new(12.5, -0.6, 2.6),
         vel: Vec3::new(0.0, 0.0, 0.0),
         facing_right: true,
+        travel_direction: 1.0,
         anim_time: 0.0,
         phase: SeagullPhase::Perched {
             pole_index: 0,
@@ -956,4 +958,44 @@ fn level_3_cursor_aim_stays_on_seagull_plane_and_arc_renders_in_front() {
         frame_output.contains('\u{00b7}'),
         "Level 3 aim arc must draw on the overlay layer so poles never hide it"
     );
+}
+
+#[test]
+fn level_3_seagulls_alternate_both_directions_and_pick_nearest_pole() {
+    let mut game_state = GameState::new(LevelConfig::level_3());
+    game_state.load_level_index(2);
+
+    let mut saw_left_to_right = false;
+    let mut saw_right_to_left = false;
+    for _ in 0..8 {
+        game_state.poles[0].is_empty = true;
+        game_state.poles[1].is_empty = true;
+        game_state.seagulls.clear();
+        game_state.time += 1.37;
+        game_state.seagull_spawn_timer = 0.0;
+        game_state.tick(0.05);
+
+        let spawned = game_state.seagulls.last().expect("seagull should spawn");
+        if spawned.travel_direction > 0.0 {
+            saw_left_to_right = true;
+            assert!(spawned.facing_right);
+            assert!(spawned.pos.x < 0.0, "left->right spawns off-screen left");
+            assert_eq!(
+                spawned.reserved_pole(),
+                Some(0),
+                "left->right should pick nearest pole (pole 0)"
+            );
+        } else {
+            saw_right_to_left = true;
+            assert!(!spawned.facing_right);
+            assert!(spawned.pos.x > 18.0, "right->left spawns off-screen right");
+            assert_eq!(
+                spawned.reserved_pole(),
+                Some(1),
+                "right->left should pick nearest pole (pole 1)"
+            );
+        }
+    }
+
+    assert!(saw_left_to_right && saw_right_to_left, "spawns must mix both directions");
 }
