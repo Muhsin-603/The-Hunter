@@ -344,7 +344,12 @@ impl GameState {
     }
 
     pub fn release_fire(&mut self) {
-        if self.charging && self.arrow.is_none() && self.arrows_left > 0 {
+        if self.screen == AppScreen::Playing
+            && !self.round_over
+            && self.charging
+            && self.arrow.is_none()
+            && self.arrows_left > 0
+        {
             self.charging = false;
             self.recoil_timer = 0.28;
             self.arrows_left -= 1;
@@ -528,7 +533,12 @@ impl GameState {
                 arc_points.push(ground_landing_position);
                 return (arc_points, None, Some(ground_landing_position));
             }
-            if simulated_arrow.pos.x > active_target.pos.x + 2.0 {
+            let max_preview_x = if self.config.mode == LevelMode::SeagullPoles {
+                22.0
+            } else {
+                active_target.pos.x + 2.0
+            };
+            if simulated_arrow.pos.x > max_preview_x {
                 break;
             }
             arc_points.push(simulated_arrow.pos);

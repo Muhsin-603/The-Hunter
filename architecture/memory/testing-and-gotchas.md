@@ -1,0 +1,22 @@
+# Testing & Known Gotchas
+
+## TDD Workflow
+Write/update failing test in `tests/engine_tests.rs` before editing `src/engine.rs`. Run `cmd /c build-all.bat` to verify all targets stay synced and warning-free.
+
+## Current Test Suite (`tests/engine_tests.rs` — 32 tests)
+- **Ballistics & wind:** `launch_velocity_scales_with_power_and_angles`, `shifting_wind_sine_and_gust_patterns`, `gravity_and_wind_deflect_arrow_in_flight`, `isometric_projection_places_downrange_right_and_down_and_height_up`, `arrow_screen_angle_tracks_climb_apex_and_descent`.
+- **Targets & scoring:** `concentric_ring_scoring_awards_bullseye_inner_outer_and_miss`, `cursor_aim_at_target_center_predicts_target_hit`, `target_hit_records_stuck_arrow_position_and_impact_angle`, `level_2_floating_target_moves_at_constant_speed_within_bounds`.
+- **Archer & round flow:** `limited_arrows_decrements_and_ends_round`, `archer_pose_transitions_idle_charging_and_release`, `comic_shake_is_bounded_and_triggers_occasionally`, `hold_stamina_drains_faster_at_high_power_and_auto_releases_at_zero`, `round_timer_counts_down_from_fifteen_and_ends_round_at_zero`.
+- **Level 3 seagulls & poles:** `level_3_uses_two_poles_eight_arrows_twenty_five_seconds_and_spawns_every_3s`, `seagull_hit_scoring_and_ground_vanish_free_pole_immediately`, `level_3_cursor_aim_stays_on_seagull_plane_and_arc_renders_in_front`, `level_3_seagulls_alternate_both_directions_and_pick_nearest_pole`.
+- **Menus & parity:** `start_menu_blocks_charging_and_renders_title_card`, `level_select_lists_level_1_and_loads_config_into_playing`, `desktop_menus_match_web_design_and_expose_consistent_hit_rects`, `pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit`.
+- **Rendering & WASM/web parity:** `rendered_frame_excludes_sixel_sequences_and_matches_grid_height`, `wasm_exports_drive_game_loop_and_render_valid_utf8`, `native_and_wasm_renderers_produce_identical_frames_with_arrow`, `native_and_wasm_match_one_to_one_on_both_levels_and_clock`, `web_bundle_matches_levels_and_avoids_stale_cache_first_sw`, `web_spacebar_and_settings_modal_guards_are_wired`, `release_fire_blocks_when_paused_menu_or_round_over`, `level_3_preview_trajectory_reaches_seagulls_past_18m`, `tiny_grid_modals_render_without_underflow_panic`, `memory_index_links_resolve_to_existing_files`.
+
+## Known Gotchas
+- **No Sixel:** Windows Terminal prints raw DCS bytes; never emit `\x1bP` or `\x1b[?2026`.
+- **Frame-rate-independent RNG:** Never hash `self.time` inside spawn logic; breaks native/WASM parity tests at differing tick sizes.
+- **Overlapping web modals:** Always keep `draw_modals = false` in `wasm_render_frame()` and no hardcoded `class="modal-btn primary"` on modal buttons.
+- **MSVC linker:** `link.exe` requires VS2022 `vcvars64.bat` (`build-all.bat` handles it). Cargo emits one harmless `the_hunter.pdb` filename collision notice between `cdylib` and bin.
+- **PowerShell 5.1 baker scripts:** No `[Math]::Clamp` (use `Min`/`Max`). Use `Write-Host` (never `Write-Output`) inside functions that `return` strings.
+- **Aim arc cutout:** Overlay `'·'` on Level 3 draws with `#0c0c0e` background, leaving a 1-cell dark dot when crossing bright pole pixels.
+- **Web `[ QUIT ]`:** Returns to Main Menu (browsers block closing tabs).
+- **Old `Pure%20Code` typo dir:** Stray folder outside workspace from an early write; ignore it.

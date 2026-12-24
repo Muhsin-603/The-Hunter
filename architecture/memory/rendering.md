@@ -1,0 +1,28 @@
+# Rendering (`src/assets.rs` & `src/sixel_sprites.rs`)
+
+Pure rendering into a single pre-allocated ANSI `String` (flushed once per tick in `src/main.rs` to prevent flicker). Zero `std::io`, zero `crossterm`.
+
+## `MixedCanvas`
+- Grid: `120x30` terminal cells = `240x120` Braille dots (`2x4` per cell).
+- Background: `TERMINAL_BACKGROUND_COLOR = (12, 12, 14)` (`#0c0c0e`).
+- Two layers: `braille_dot_luminances` (underlay) and `overlay_cells` (ASCII chars + TrueColor half-blocks `\u{2580}`/`\u{2584}`).
+- **Layer rule:** `overlay_cells` ALWAYS overrides Braille dots regardless of draw order.
+  - Because poles/seagulls are half-block overlay sprites, Level 3 draws the aim arc as overlay `'·'` (`(245, 250, 255)`) so poles never hide it.
+- Output ends with `\x1b[0m`; NO Sixel (`\x1bP`) and NO synchronized-update (`\x1b[?2026`).
+
+## Baked Selective-Color Sprites (`src/sixel_sprites.rs`)
+- `HB_P_DRAW_0..3` (`28x24`): kneeling archer, olive hood + exact wood-bow mask, rest grayscale. Drawn at `(archer_col - 11, archer_row - 8)` + `comic_shake`.
+- `HB_TARGET` (`20x24`): Level 1 tripod target, red ring revealed, high-contrast black/white rings. Aligned at `(target_col - 6, target_row - 4)` (red centroid `col 6.42, cell_row 4.18`).
+- `HB_TARGET_FLOATING` (`16x20`): Level 2 straw target (`assets/target/target-floating.png`), yellow/red bullseye revealed. Aligned at `(target_col - 7, target_row - 5)` (yellow centroid `col 6.65, cell_row 5.29`).
+- `HB_SEAGULL_FLY_1`, `HB_SEAGULL_FLY_2`, `HB_SEAGULL_LAND` (`16x14`), `HB_SEAGULL_SIT` (`12x10`): white/grayscale body, yellow beak/legs revealed. Mirrored horizontally when `facing_right` via `draw_color_halfblock_sprite_ex`.
+- `HB_POLE_1` (`8x16`): bollard post, green cap revealed.
+- `HB_POLE_2` (`8x16`): grayscale wooden piling.
+- `draw_color_halfblock_sprite_ex` also supports dithered gradient `fade_progress` (`0.0..=1.0`) for ground-only seagull vanishing.
+
+## World, HUD & Sun-Clock
+- Separate sun removed; combined into `draw_round_clock` at top-center (`dot_x = dot_width/2`, `dot_y = 20`, `radius = 9.0`): dithered Braille halo, 8 radiating rays, bezel, clockwise-shrinking sector, sweeping hand, `{:>2}s` label below.
+- Row 0 left: `SCORE | ARROWS | WIND | HIT`.
+- Row 0 right: rectangular `█`/`░` white-gradient `PWR` and `HLD` bars.
+- Bottom row: `AIM(yaw,pitch) | LClick/Space:Draw  Mouse/WASD:Aim  Esc/P:Pause`.
+- Flying/stuck arrows: `draw_rotated_arrow` bends with speed flex wave and embeds into target face using `local_offset`.
+- Entry points: `render_frame_with_modals(state, out, draw_modals)` and `render_frame(state, out)` (`draw_modals = true`).

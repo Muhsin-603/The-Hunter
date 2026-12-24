@@ -999,3 +999,111 @@ fn level_3_seagulls_alternate_both_directions_and_pick_nearest_pole() {
 
     assert!(saw_left_to_right && saw_right_to_left, "spawns must mix both directions");
 }
+
+#[test]
+fn memory_index_links_resolve_to_existing_files() {
+    let readme = std::fs::read_to_string("architecture/memory/README.md")
+        .expect("architecture/memory/README.md must exist");
+    let mut checked_count = 0usize;
+    for line in readme.lines() {
+        if let Some(start) = line.find("](") {
+            if let Some(end) = line[start + 2..].find(')') {
+                let target = &line[start + 2..start + 2 + end];
+                if target.ends_with(".md") {
+                    let full_path = format!("architecture/memory/{target}");
+                    assert!(
+                        std::path::Path::new(&full_path).is_file(),
+                        "broken memory index link: {full_path}"
+                    );
+                    checked_count += 1;
+                }
+            }
+        }
+    }
+    assert!(checked_count >= 5, "memory index should link topic files");
+}
+
+#[test]
+fn release_fire_blocks_when_paused_menu_or_round_over() {
+    let mut game_state = GameState::new(LevelConfig::level_1());
+    game_state.charging = true;
+    game_state.power = 0.7;
+
+    game_state.screen = AppScreen::Paused;
+    game_state.release_fire();
+    assert!(game_state.arrow.is_none());
+    assert_eq!(game_state.arrows_left, 5);
+
+    game_state.screen = AppScreen::StartMenu;
+    game_state.release_fire();
+    assert!(game_state.arrow.is_none());
+    assert_eq!(game_state.arrows_left, 5);
+
+    game_state.screen = AppScreen::Playing;
+    game_state.round_over = true;
+    game_state.release_fire();
+    assert!(game_state.arrow.is_none());
+    assert_eq!(game_state.arrows_left, 5);
+}
+
+#[test]
+fn level_3_preview_trajectory_reaches_seagulls_past_18m() {
+    let mut game_state = GameState::new(LevelConfig::level_3());
+    game_state.load_level_index(2);
+    game_state.yaw = 0.0;
+    game_state.pitch = 0.25;
+    game_state.power = 0.9;
+    game_state.charging = true;
+    game_state.seagulls.push(Seagull {
+        pos: Vec3::new(20.0, 0.0, 3.0),
+        vel: Vec3::new(-5.4, 0.0, 0.0),
+        facing_right: false,
+        travel_direction: -1.0,
+        anim_time: 0.0,
+        phase: SeagullPhase::Approaching { pole_index: 1 },
+    });
+    let (arc_points, _, _) = game_state.preview_trajectory_with_hit(60);
+    let max_x = arc_points
+        .iter()
+        .map(|point| point.x)
+        .fold(0.0_f32, f32::max);
+    assert!(
+        max_x > 18.5,
+        "Level 3 preview arc should extend past 18m (got {max_x})"
+    );
+}
+
+#[test]
+fn tiny_grid_modals_render_without_underflow_panic() {
+    let mut config = LevelConfig::level_1();
+    config.grid.width = 40;
+    config.grid.height = 10;
+    let mut game_state = GameState::new(config);
+    let mut frame_output = String::new();
+
+    game_state.screen = AppScreen::Paused;
+    render_frame(&game_state, &mut frame_output);
+    game_state.screen = AppScreen::Settings;
+    render_frame(&game_state, &mut frame_output);
+    game_state.screen = AppScreen::Playing;
+    game_state.round_over = true;
+    render_frame(&game_state, &mut frame_output);
+    assert!(!frame_output.is_empty());
+}
+
+#[test]
+fn web_spacebar_and_settings_modal_guards_are_wired() {
+    let html = std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
+    assert!(
+        html.contains("exports.wasm_start_charge()"),
+        "web Spacebar should call wasm_start_charge() without overwriting aim"
+    );
+    assert!(
+        html.contains("if (isGameStarted && !isPausedOpen && !isSettingsOpen && !isMoveModeActive)"),
+        "web animation loop must freeze ticks while Settings or Move Mode is open"
+    );
+    assert!(
+        html.contains("if (isSettingsOpen || isMoveModeActive)"),
+        "web keydown must guard Settings/Move Mode so Esc/WASD do not leak to gameplay"
+    );
+}

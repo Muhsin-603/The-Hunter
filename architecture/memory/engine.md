@@ -1,0 +1,43 @@
+# Engine (`src/engine.rs`)
+
+Pure simulation and projection. Zero `std::io`, zero `crossterm`. Uses angled 3/4 isometric 2.5D (`x/y` ground + `z` height) for depth cues without raycaster overhead.
+
+## Core Types
+- `Vec3 { x, y, z }`: `x` downrange, `y` lateral, `z` vertical height.
+- `AppScreen`: `StartMenu`, `LevelSelect`, `Settings`, `Playing`, `Paused`.
+- `ArcherPose`: `Idle`, `Charging(0..=2)`, `Release`.
+- `Arrow { pos, vel }`.
+- `StuckArrow { pos, local_offset, angle }` — `local_offset` keeps arrows attached to moving targets.
+- `PoleState { base_pos, perch_height, sprite_variant, is_empty }` (`perch_pos()` returns top).
+- `SeagullPhase`: `Approaching`, `Waiting`, `Landing`, `Perched`, `TakingOff`, `FlyingAway`, `Falling`, `Vanishing`.
+- `Seagull { pos, vel, facing_right, travel_direction, anim_time, phase }`.
+- `GameState`: holds `config`, aim (`yaw`, `pitch`), `power`, `hold_stamina`, `charging`, `recoil_timer`, `arrows_left`, `score`, `last_hit`, `arrow`, `trail` (cap `24`), `stuck_arrows`, `poles`, `seagulls`, `seagull_spawn_timer`, `seagull_spawn_count`, `time`, `round_time_remaining`, `round_over`, `screen`, `menu_index`, `show_aim_arc`, `current_level_index`.
+
+## Physics & Aiming
+- `project_iso_f` / `project_iso`: 3/4 isometric projection with 2:1 cell compensation relative to `120x30`.
+- `launch_velocity(yaw, pitch, power, max_speed)`: clamps power `[0.05, 1.0]`.
+- `step_arrow`: applies `wind_at` `(x, y)` acceleration and `-gravity` to `z`.
+- `wind_at`: `WindPattern::Sine { frequency }` and `WindPattern::Gust { period, duty }`.
+- `aim_from_cursor`:
+  - `TargetRange`: solves onto `current_target_pos().x` plane with `+0.11` rad gravity lead.
+  - `SeagullPoles`: locks `yaw = 0.0` and solves `(x, z)` directly on `y = 0.0` plane with `+0.09` rad lead.
+- `preview_trajectory_with_hit(step_count)`: returns `(points, Option<(points, hit_pos)>, Option<ground_pos>)`. Checks target rings in `TargetRange` (max `x = target.x + 2.0`) and seagulls in `SeagullPoles` (max `x = 22.0`).
+- `arrow_screen_angle`: projected screen-space angle (negative = climbing, positive = falling).
+- `comic_shake(elapsed_seconds)`: deterministic bounded `(-1..=1, -1..=1)` micro-shake bursts.
+
+## Timers, Stamina & Round Flow
+- `tick(delta_seconds)`: returns immediately when `screen == AppScreen::Paused`.
+- Round timer counts down only during `Playing && !round_over`; sets `round_over = true`, `menu_index = 0`, stops charge at `0.0`.
+- Hold stamina: drains at `(0.6 + 0.8 * power) / max_hold_seconds` while charging; at `0.0`, applies deterministic wobble and auto-releases. Recovers at `0.8/s` when not charging. `release_fire()` requires `screen == AppScreen::Playing && !round_over`.
+- `pause()` / `resume()` toggle `Playing <-> Paused` (blocked when `round_over`).
+- `load_level_index(idx)` resets state with `level_by_index(idx)` and preserves `show_aim_arc`.
+- `next_level_index()` returns `Some(idx + 1)` only when `idx + 1 < available_levels().len()`.
+
+## Level 3 Seagulls & Poles
+- Poles (`default_level_3_poles()`): both on `y = 0.0` aim plane (`x=12.0, perch=2.6`, variant `0`; `x=16.0, perch=2.3`, variant `1`).
+- Constants: spawn every `3.0s` (first at `0.4s`), perch `1.5s`, wait `1.0s` when full, land/takeoff transition `0.35s`, flight speed `5.4`, vanish fade `0.9s`.
+- Direction: `next_seagull_direction()` hashes `seagull_spawn_count` only (frame-rate independent for native/WASM parity). `1.0` spawns at `x=-3.0`, `-1.0` spawns at `x=22.0`.
+- Pole selection: `nearest_empty_pole_index(origin_x)` reserves closest empty pole (`min |x - origin_x|`).
+- Exit: despawns at `x > 22.0` (going right) or `x < -4.0` (going left).
+- `score_seagull_hit`: flying head `15`, flying body `10`, perched head `10`, perched body `5`. Head center `pos.z + 0.42` (radius `0.26` perched / `0.28` flying); body radius `0.55` perched / `0.62` flying.
+- Hit frees reserved pole immediately (`is_empty = true`), drops seagull under gravity to `z = 0.0`, then fades in `Vanishing` **only after** hitting ground.

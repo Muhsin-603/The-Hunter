@@ -1015,8 +1015,8 @@ pub fn settings_button_rects(grid: &GridConfig) -> [UiRect; 2] {
     let toggle_rect = UiRect {
         left: panel_left + 2,
         right: panel_right - 2,
-        top: center_row - 1,
-        bottom: center_row - 1,
+        top: center_row.saturating_sub(1),
+        bottom: center_row.saturating_sub(1),
     };
     let done_rect = UiRect {
         left: panel_left + 12,
@@ -1047,7 +1047,7 @@ fn vertical_modal_button_rects(grid: &GridConfig, top_row: u16, count: usize) ->
 /// Shared hit-test rectangles for Pause menu: `[RESUME, RESTART, MAIN MENU, QUIT]`.
 pub fn pause_menu_button_rects(grid: &GridConfig) -> [UiRect; 4] {
     let center_row = grid.height as u16 / 2;
-    let rects = vertical_modal_button_rects(grid, center_row - 4, 4);
+    let rects = vertical_modal_button_rects(grid, center_row.saturating_sub(4), 4);
     [rects[0], rects[1], rects[2], rects[3]]
 }
 
@@ -1056,9 +1056,9 @@ pub fn round_over_button_rects(grid: &GridConfig, has_next_level: bool) -> Vec<U
     let center_row = grid.height as u16 / 2;
     let count = if has_next_level { 4 } else { 3 };
     let top_row = if has_next_level {
-        center_row - 4
+        center_row.saturating_sub(4)
     } else {
-        center_row - 2
+        center_row.saturating_sub(2)
     };
     vertical_modal_button_rects(grid, top_row, count)
 }
@@ -1121,7 +1121,14 @@ fn draw_pause_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
     let center_row = grid.height as u16 / 2;
     let level_tag = format!("LEVEL {}", game_state.current_level_index + 1);
-    draw_modal_panel(canvas, grid, center_row - 7, center_row + 8, "PAUSED", &level_tag);
+    draw_modal_panel(
+        canvas,
+        grid,
+        center_row.saturating_sub(7),
+        center_row + 8,
+        "PAUSED",
+        &level_tag,
+    );
     let rects = pause_menu_button_rects(grid);
     let labels = ["[ RESUME ]", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"];
     for (index, (rect, label)) in rects.iter().zip(labels.iter()).enumerate() {
@@ -1135,9 +1142,9 @@ fn draw_round_over_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
     let has_next_level = game_state.next_level_index().is_some();
     let score_label = format!("SCORE: {}", game_state.score);
     let top_row = if has_next_level {
-        center_row - 7
+        center_row.saturating_sub(7)
     } else {
-        center_row - 5
+        center_row.saturating_sub(5)
     };
     draw_modal_panel(canvas, grid, top_row, center_row + 8, "ROUND OVER", &score_label);
     let rects = round_over_button_rects(grid, has_next_level);
@@ -1162,7 +1169,6 @@ fn draw_centered_text(canvas: &mut MixedCanvas, row: i32, text: &str, color: Rgb
 
 fn draw_fullscreen_frame(canvas: &mut MixedCanvas, top_right_label: &str) {
     let width = canvas.width as i32;
-    let height = canvas.height as i32;
     let frame_rect = UiRect {
         left: 0,
         right: canvas.width.saturating_sub(1) as u16,
@@ -1179,7 +1185,6 @@ fn draw_fullscreen_frame(canvas: &mut MixedCanvas, top_right_label: &str) {
     for (index, character) in top_right_label.chars().enumerate() {
         canvas.set_char_color(right_start + index as i32, 2, character, UI_TEXT_MUTED);
     }
-    let _ = height;
 }
 
 fn draw_start_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: usize) {
@@ -1251,14 +1256,14 @@ fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
     let outer_rect = UiRect {
         left: panel_left.saturating_sub(2),
         right: panel_right + 2,
-        top: (center_row - 6) as u16,
-        bottom: (center_row + 5) as u16,
+        top: (center_row - 6).max(0) as u16,
+        bottom: (center_row + 5).max(0) as u16,
     };
     let panel_rect = UiRect {
         left: panel_left,
         right: panel_right,
-        top: (center_row - 5) as u16,
-        bottom: (center_row + 4) as u16,
+        top: (center_row - 5).max(0) as u16,
+        bottom: (center_row + 4).max(0) as u16,
     };
     draw_box(canvas, outer_rect, UI_BORDER_DIM, Some(UI_PANEL_BG));
     draw_box(canvas, panel_rect, UI_BORDER, Some(UI_PANEL_BG));

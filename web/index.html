@@ -1339,6 +1339,15 @@
           }
           return;
         }
+        if (isSettingsOpen || isMoveModeActive) {
+          if (keyboardEvent.key === "Escape") {
+            keyboardEvent.preventDefault();
+            isMoveModeActive = false;
+            isSettingsOpen = false;
+            applyJoystickLayout();
+          }
+          return;
+        }
         if (keyboardEvent.repeat && keyboardEvent.code === "Space") {
           return;
         }
@@ -1353,10 +1362,7 @@
             break;
           case " ":
             keyboardEvent.preventDefault();
-            exports.wasm_pointer_down(
-              Math.floor(gridWidth * 0.8),
-              Math.floor(gridHeight * 0.5)
-            );
+            exports.wasm_start_charge();
             break;
           case "w":
           case "W":
@@ -1386,7 +1392,7 @@
       function animationFrame(currentTime) {
         const deltaSeconds = Math.min(0.1, (currentTime - previousFrameTime) / 1000);
         previousFrameTime = currentTime;
-        if (isGameStarted && !isPausedOpen) {
+        if (isGameStarted && !isPausedOpen && !isSettingsOpen && !isMoveModeActive) {
           exports.wasm_tick(deltaSeconds);
           const nowRoundOver = exports.wasm_is_round_over() === 1;
           if (nowRoundOver !== isRoundOverOpen) {

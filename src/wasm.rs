@@ -96,6 +96,13 @@ pub extern "C" fn wasm_pointer_down(cursor_column: u16, cursor_row: u16) {
 }
 
 #[no_mangle]
+pub extern "C" fn wasm_start_charge() {
+    WASM_GAME_STATE.with(|state_cell| {
+        state_cell.borrow_mut().start_charge();
+    });
+}
+
+#[no_mangle]
 pub extern "C" fn wasm_pointer_up() {
     WASM_GAME_STATE.with(|state_cell| {
         state_cell.borrow_mut().release_fire();
@@ -106,7 +113,11 @@ pub extern "C" fn wasm_pointer_up() {
 pub extern "C" fn wasm_set_power(draw_power: f32) {
     WASM_GAME_STATE.with(|state_cell| {
         let mut game_state = state_cell.borrow_mut();
-        if game_state.arrow.is_none() && !game_state.round_over && game_state.arrows_left > 0 {
+        if game_state.screen == AppScreen::Playing
+            && game_state.arrow.is_none()
+            && !game_state.round_over
+            && game_state.arrows_left > 0
+        {
             game_state.charging = true;
             game_state.power = draw_power.clamp(0.1, 1.0);
         }

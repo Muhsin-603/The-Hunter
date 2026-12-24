@@ -148,7 +148,8 @@ The-Hunter/
 │   └── the-hunter.exe     # Copy of release Windows executable
 ├── assets/                # Source player & target PNG assets (incl. target-floating.png)
 ├── ref/                   # Visual reference images
-├── architecture/          # Architecture notes (lvl-1-arch.md)
+├── architecture/
+│   └── memory/            # Modular current-state architecture memory docs
 ├── GEMINI.md / AGENTS.md  # Project rules & coding guidelines
 └── Cargo.toml
 ```
