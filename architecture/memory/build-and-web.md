@@ -14,7 +14,7 @@ Run `cmd /c build-all.bat` after changes (loads VS2022 `vcvars64.bat`, runs `car
 ## Offline PWA (`web/sw.js` & GitHub Pages)
 - Live URL: `https://muhsin-603.github.io/The-Hunter-/` (deploys `web/` via `.github/workflows/deploy-pages.yml`).
 - **`web/sw.js` MUST stay network-first** (try `fetch`, update cache on `200`, fall back to `caches.match` when offline) so online users never get stuck on stale `index.html` or `the_hunter.wasm`.
-- Bump `CACHE_NAME` (currently `"the-hunter-offline-v27"`) on web releases.
+- Bump `CACHE_NAME` (currently `"the-hunter-offline-v28"`) on web releases.
 - `web/` files (`index.html`, `manifest.json`, `icon.svg`, `sw.js`, `the_hunter.wasm`) must be rebuilt and pushed to `main` for GitHub Pages updates.
 
 ## `.gitignore`

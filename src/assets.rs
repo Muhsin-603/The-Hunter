@@ -2,12 +2,15 @@ use std::fmt::Write;
 
 use crate::engine::{
     arrow_screen_angle, comic_shake, project_iso, project_iso_f, wind_at, AppScreen, ArcherPose,
-    GameState, SeagullPhase, Vec3,
+    GameState, KnightHairVariant, KnightPhase, SeagullPhase, Vec3,
 };
 use crate::levels::{available_levels, GridConfig, LevelMode, TargetSprite};
 
 #[path = "sixel_sprites.rs"]
 mod sixel_sprites;
+
+#[path = "knight_sprites.rs"]
+mod knight_sprites;
 
 type RgbColor = (u8, u8, u8);
 
@@ -446,6 +449,98 @@ fn draw_poles_and_seagulls(canvas: &mut MixedCanvas, game_state: &GameState) {
     }
 }
 
+fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let grid = &game_state.config.grid;
+
+    if let Some(knight) = &game_state.knight {
+        let (base_dot_x, base_dot_y) = project_dot(knight.pos, grid);
+        let (knight_col, knight_row) = project_iso(knight.pos, grid);
+        let fade_progress = match knight.phase {
+            KnightPhase::Vanishing { fade_progress } => fade_progress,
+            _ => 0.0,
+        };
+        if fade_progress < 0.7 {
+            canvas.draw_shadow_ellipse(base_dot_x + 1, base_dot_y + 2, 16, 3);
+        }
+
+        let is_striking = matches!(knight.phase, KnightPhase::Striking { .. });
+        let is_staggered = matches!(knight.phase, KnightPhase::Staggered { .. });
+        let stagger_offset = if is_staggered { 1 } else { 0 };
+        let walk_frame_on = !is_staggered && (((knight.anim_time / 0.28) as u32) % 2 == 1);
+
+        if is_striking {
+            let strike_sprite = if knight.helmet_on {
+                &knight_sprites::HB_KNIGHT_HELM_STRIKE
+            } else {
+                match knight.hair_variant {
+                    KnightHairVariant::Bald => &knight_sprites::HB_KNIGHT_BALD_STRIKE,
+                    KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_STRIKE,
+                }
+            };
+            draw_color_halfblock_sprite_ex(
+                canvas,
+                knight_col - 22 + stagger_offset,
+                knight_row - 16,
+                strike_sprite,
+                false,
+                fade_progress,
+            );
+        } else {
+            let standing_sprite = if knight.helmet_on {
+                match (knight.guard_active, walk_frame_on) {
+                    (true, true) => &knight_sprites::HB_KNIGHT_HELM_GUARD_WALK,
+                    (true, false) => &knight_sprites::HB_KNIGHT_HELM_GUARD_IDLE,
+                    (false, true) => &knight_sprites::HB_KNIGHT_HELM_WALK,
+                    (false, false) => &knight_sprites::HB_KNIGHT_HELM_IDLE,
+                }
+            } else {
+                match (knight.hair_variant, knight.guard_active, walk_frame_on) {
+                    (KnightHairVariant::Bald, true, true) => {
+                        &knight_sprites::HB_KNIGHT_BALD_GUARD_WALK
+                    }
+                    (KnightHairVariant::Bald, true, false) => {
+                        &knight_sprites::HB_KNIGHT_BALD_GUARD_IDLE
+                    }
+                    (KnightHairVariant::Bald, false, true) => &knight_sprites::HB_KNIGHT_BALD_WALK,
+                    (KnightHairVariant::Bald, false, false) => &knight_sprites::HB_KNIGHT_BALD_IDLE,
+                    (KnightHairVariant::ShortHair, true, true) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_GUARD_WALK
+                    }
+                    (KnightHairVariant::ShortHair, true, false) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_GUARD_IDLE
+                    }
+                    (KnightHairVariant::ShortHair, false, true) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_WALK
+                    }
+                    (KnightHairVariant::ShortHair, false, false) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_IDLE
+                    }
+                }
+            };
+            draw_color_halfblock_sprite_ex(
+                canvas,
+                knight_col - 14 + stagger_offset,
+                knight_row - 16,
+                standing_sprite,
+                false,
+                fade_progress,
+            );
+        }
+    }
+
+    if let Some(helmet) = &game_state.falling_helmet {
+        let (helmet_col, helmet_row) = project_iso(helmet.pos, grid);
+        draw_color_halfblock_sprite_ex(
+            canvas,
+            helmet_col - 5,
+            helmet_row - 2,
+            &knight_sprites::HB_KNIGHT_HELMET,
+            false,
+            helmet.fade_progress,
+        );
+    }
+}
+
 fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
     let (archer_column, archer_row) = project_iso(game_state.config.archer_pos, grid);
@@ -459,7 +554,9 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
     );
 
     // Ground shadow under kneeling ranger
-    canvas.draw_shadow_ellipse(ground_dot_x + 2, ground_dot_y + 6, 18, 4);
+    if game_state.archer_fade_progress < 0.7 {
+        canvas.draw_shadow_ellipse(ground_dot_x + 2, ground_dot_y + 6, 18, 4);
+    }
 
     // Half-block ranger sprite with olive-green hood color revealed and rest grayscale
     let (shake_column_offset, shake_row_offset) = comic_shake(game_state.time);
@@ -469,11 +566,13 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         ArcherPose::Charging(_) => &sixel_sprites::HB_P_DRAW_2,
         ArcherPose::Release => &sixel_sprites::HB_P_DRAW_3,
     };
-    draw_color_halfblock_sprite(
+    draw_color_halfblock_sprite_ex(
         canvas,
         archer_column - 11 + shake_column_offset,
         archer_row - 8 + shake_row_offset,
         selected_player_frame,
+        false,
+        game_state.archer_fade_progress,
     );
 
     // 3D Ballistic Trajectory Arc + Ground Shadow + Target-Lock Feedback
@@ -481,6 +580,7 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         && game_state.show_aim_arc
         && game_state.arrow.is_none()
         && !game_state.round_over
+        && !game_state.archer_dead
     {
         let (arc_points, target_hit, ground_landing) = game_state.preview_trajectory_with_hit(42);
         for (point_index, world_point) in arc_points.iter().enumerate() {
@@ -491,7 +591,9 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
             if point_index % 2 == 0 {
                 canvas.set_dot(shadow_dot_x, shadow_dot_y, 85);
             }
-            if game_state.config.mode == LevelMode::SeagullPoles {
+            if game_state.config.mode == LevelMode::SeagullPoles
+                || game_state.config.mode == LevelMode::KnightSiege
+            {
                 // Draw on the overlay layer so poles and seagulls never hide the aim arc
                 if point_index % 2 == 0 {
                     let (arc_column, arc_row) = project_iso(*world_point, grid);
@@ -747,16 +849,21 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     } else {
         "=="
     };
+    let arrows_label = if game_state.config.mode == LevelMode::KnightSiege {
+        "INF".to_string()
+    } else {
+        format!("{}/{}", game_state.arrows_left, game_state.config.max_arrows)
+    };
     let hit_status_label = match game_state.last_hit {
+        Some(0) if game_state.config.mode == LevelMode::KnightSiege => "BLOCKED!".to_string(),
         Some(0) => "MISS!".to_string(),
         Some(hit_points) => format!("HIT +{hit_points}!"),
         None => String::new(),
     };
     let top_hud_text = format!(
-        " SCORE:{:>3} | ARROWS:{}/{} | WIND:{} ({:+.1},{:+.1}) | {}",
+        " SCORE:{:>3} | ARROWS:{} | WIND:{} ({:+.1},{:+.1}) | {}",
         game_state.score,
-        game_state.arrows_left,
-        game_state.config.max_arrows,
+        arrows_label,
         wind_direction_glyph,
         current_wind.0,
         current_wind.1,
@@ -1365,6 +1472,7 @@ pub fn render_frame_with_modals(
             match game_state.config.mode {
                 LevelMode::TargetRange => draw_target(&mut canvas, game_state),
                 LevelMode::SeagullPoles => draw_poles_and_seagulls(&mut canvas, game_state),
+                LevelMode::KnightSiege => draw_knight_siege(&mut canvas, game_state),
             }
             draw_archer(&mut canvas, game_state);
             draw_flying_arrow(&mut canvas, game_state);

@@ -10,17 +10,18 @@ All level definitions and tunables live in `src/levels.rs` (moved out of `src/en
 - `TargetMotion`: `Static` | `FloatingPatrol { speed, amplitude_y, amplitude_z }` (constant-slope triangle wave).
 - `TargetSprite`: `Standing` | `Floating`.
 - `TargetConfig { pos, rings: [TargetRing; 3], motion, sprite }`.
-- `LevelMode`: `TargetRange` | `SeagullPoles`.
+- `LevelMode`: `TargetRange` | `SeagullPoles` | `KnightSiege`.
 - `LevelConfig`: `grid`, `mode`, `max_arrows`, `archer_pos`, `target`, `wind`, `gravity`, `max_speed`, `charge_rate`, `max_hold_seconds`, `round_duration_seconds`.
 - `LevelEntry { number, label, config }`.
 
-## Current Levels (`available_levels() -> [LevelEntry; 3]`)
+## Current Levels (`available_levels() -> [LevelEntry; 4]`)
 
 | Index | Label | Mode | Arrows | Timer | Hold Max | Key Difference |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `0` | `LEVEL 1` | `TargetRange` | `5` | `15.0s` | `3.0s` | Static target at `(16.0, 0.0, 1.5)`, rings `10/5/2`, sine wind (`base 0.0, 0.3`, `amp 0.4, 1.6`, `freq 0.7`) |
 | `1` | `LEVEL 2` | `TargetRange` | `5` | `15.0s` | `3.0s` | `Floating` target at `(16.0, 0.0, 2.2)`, `FloatingPatrol { speed: 0.9, amplitude_y: 0.65, amplitude_z: 1.05 }` |
 | `2` | `LEVEL 3` | `SeagullPoles` | `8` | `25.0s` | `3.0s` | 2 poles on `y = 0.0`, bidirectional seagulls spawning every `3.0s` |
+| `3` | `LEVEL 4` | `KnightSiege` | `INF` (`max_arrows: 0`) | `60.0s` | `3.0s` | Single armored knight marching right->left, 2 headshots to kill (1st pops helmet revealing bald/short-hair), shield/foot bounce + 1.0s stagger, immediate respawn |
 
 ## Adding a New Level
 1. Add `LevelConfig::level_N()` and extend `available_levels()` in `src/levels.rs`.

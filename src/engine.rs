@@ -127,6 +127,58 @@ const SEAGULL_TRANSITION_SECONDS: f32 = 0.35;
 const SEAGULL_FLIGHT_SPEED: f32 = 5.4;
 const SEAGULL_VANISH_DURATION_SECONDS: f32 = 0.9;
 
+const KNIGHT_SPAWN_X: f32 = 23.5;
+const KNIGHT_STRIKE_DISTANCE_X: f32 = 5.4;
+const KNIGHT_WALK_SPEED: f32 = 1.65;
+const KNIGHT_RESPAWN_INTERVAL_SECONDS: f32 = 0.0;
+const KNIGHT_STAGGER_DURATION_SECONDS: f32 = 1.0;
+const KNIGHT_STRIKE_DURATION_SECONDS: f32 = 0.45;
+const KNIGHT_VANISH_DURATION_SECONDS: f32 = 0.75;
+const ARCHER_DEATH_FADE_SECONDS: f32 = 0.8;
+const KNIGHT_HIT_HALF_WIDTH_X: f32 = 0.9;
+const KNIGHT_FOOT_TOP_Z: f32 = 1.1;
+const KNIGHT_SHIELD_TOP_Z: f32 = 4.5;
+const KNIGHT_HEAD_TOP_Z: f32 = 6.4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnightHairVariant {
+    Bald,
+    ShortHair,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnightHitZone {
+    Head,
+    Shield,
+    Foot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum KnightPhase {
+    Walking,
+    Staggered { timer: f32 },
+    Striking { timer: f32 },
+    Vanishing { fade_progress: f32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Knight {
+    pub pos: Vec3,
+    pub helmet_on: bool,
+    pub hair_variant: KnightHairVariant,
+    pub guard_active: bool,
+    pub guard_timer: f32,
+    pub anim_time: f32,
+    pub phase: KnightPhase,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FallingHelmet {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub fade_progress: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct GameState {
     pub config: LevelConfig,
@@ -146,6 +198,13 @@ pub struct GameState {
     pub seagulls: Vec<Seagull>,
     pub seagull_spawn_timer: f32,
     pub seagull_spawn_count: u32,
+    pub knight: Option<Knight>,
+    pub knight_spawn_timer: f32,
+    pub knight_spawn_count: u32,
+    pub falling_helmet: Option<FallingHelmet>,
+    pub arrow_bouncing: bool,
+    pub archer_dead: bool,
+    pub archer_fade_progress: f32,
     pub time: f32,
     pub round_time_remaining: f32,
     pub round_over: bool,
@@ -161,6 +220,11 @@ impl GameState {
             (default_level_3_poles(), 0.4)
         } else {
             (Vec::new(), 0.0)
+        };
+        let knight_spawn_timer = if config.mode == LevelMode::KnightSiege {
+            0.4
+        } else {
+            0.0
         };
         Self {
             arrows_left: config.max_arrows,
@@ -180,6 +244,13 @@ impl GameState {
             seagulls: Vec::with_capacity(6),
             seagull_spawn_timer,
             seagull_spawn_count: 0,
+            knight: None,
+            knight_spawn_timer,
+            knight_spawn_count: 0,
+            falling_helmet: None,
+            arrow_bouncing: false,
+            archer_dead: false,
+            archer_fade_progress: 0.0,
             time: 0.0,
             round_time_remaining: config.round_duration_seconds,
             round_over: false,
@@ -297,7 +368,9 @@ impl GameState {
         let origin_column = self.config.grid.width as f32 * 0.16;
         let origin_row = self.config.grid.height as f32 * 0.56;
 
-        if self.config.mode == LevelMode::SeagullPoles {
+        if self.config.mode == LevelMode::SeagullPoles
+            || self.config.mode == LevelMode::KnightSiege
+        {
             let aim_downrange_x =
                 ((cursor_column as f32 - origin_column) / (5.0 * projection_scale)).max(0.5);
             let aim_height_z =
@@ -330,11 +403,16 @@ impl GameState {
         self.pitch = (vertical_distance.atan2(ground_distance) + 0.11).clamp(-0.2, 0.75);
     }
 
+    pub fn has_arrow_available(&self) -> bool {
+        self.config.mode == LevelMode::KnightSiege || self.arrows_left > 0
+    }
+
     pub fn start_charge(&mut self) {
         if self.screen == AppScreen::Playing
             && self.arrow.is_none()
             && !self.round_over
-            && self.arrows_left > 0
+            && !self.archer_dead
+            && self.has_arrow_available()
             && !self.charging
         {
             self.charging = true;
@@ -346,13 +424,17 @@ impl GameState {
     pub fn release_fire(&mut self) {
         if self.screen == AppScreen::Playing
             && !self.round_over
+            && !self.archer_dead
             && self.charging
             && self.arrow.is_none()
-            && self.arrows_left > 0
+            && self.has_arrow_available()
         {
             self.charging = false;
             self.recoil_timer = 0.28;
-            self.arrows_left -= 1;
+            if self.config.mode != LevelMode::KnightSiege {
+                self.arrows_left -= 1;
+            }
+            self.arrow_bouncing = false;
             self.last_hit = None;
             self.trail.clear();
             let initial_velocity =
@@ -385,6 +467,8 @@ impl GameState {
             }
             if self.config.mode == LevelMode::SeagullPoles {
                 self.update_seagulls(delta_seconds);
+            } else if self.config.mode == LevelMode::KnightSiege {
+                self.update_knight_siege(delta_seconds);
             }
         }
         if self.charging {
@@ -444,6 +528,73 @@ impl GameState {
                         self.round_over = true;
                         self.menu_index = 0;
                     }
+                } else {
+                    self.arrow = Some(active_arrow);
+                }
+                return;
+            }
+
+            if self.config.mode == LevelMode::KnightSiege {
+                if !self.arrow_bouncing {
+                    if let Some(mut knight) = self.knight {
+                        if let Some(hit_zone) =
+                            score_knight_hit(previous_position, active_arrow.pos, &knight)
+                        {
+                            knight.phase = KnightPhase::Staggered {
+                                timer: KNIGHT_STAGGER_DURATION_SECONDS,
+                            };
+                            match hit_zone {
+                                KnightHitZone::Head => {
+                                    if knight.helmet_on {
+                                        knight.helmet_on = false;
+                                        self.falling_helmet = Some(FallingHelmet {
+                                            pos: Vec3::new(knight.pos.x, 0.0, 5.4),
+                                            vel: Vec3::new(1.6, 0.0, 3.8),
+                                            fade_progress: 0.0,
+                                        });
+                                        self.score += 10;
+                                        self.last_hit = Some(10);
+                                    } else {
+                                        knight.phase = KnightPhase::Vanishing {
+                                            fade_progress: 0.0,
+                                        };
+                                        self.score += 25;
+                                        self.last_hit = Some(25);
+                                        self.knight_spawn_timer = KNIGHT_RESPAWN_INTERVAL_SECONDS;
+                                    }
+                                    self.knight = Some(knight);
+                                    self.arrow = None;
+                                    return;
+                                }
+                                KnightHitZone::Shield => {
+                                    knight.guard_active = true;
+                                    knight.guard_timer = 0.6;
+                                    self.knight = Some(knight);
+                                    self.last_hit = Some(0);
+                                    self.arrow_bouncing = true;
+                                    active_arrow.vel.x = -active_arrow.vel.x.abs() * 0.35;
+                                    active_arrow.vel.z = 1.6;
+                                }
+                                KnightHitZone::Foot => {
+                                    self.knight = Some(knight);
+                                    self.last_hit = Some(0);
+                                    self.arrow_bouncing = true;
+                                    active_arrow.vel.x = -active_arrow.vel.x.abs() * 0.35;
+                                    active_arrow.vel.z = 2.8;
+                                }
+                            }
+                        }
+                    }
+                }
+                if active_arrow.pos.z <= 0.0
+                    || active_arrow.pos.x > 22.0
+                    || active_arrow.pos.x < -3.0
+                {
+                    if !self.arrow_bouncing {
+                        self.last_hit = Some(0);
+                    }
+                    self.arrow_bouncing = false;
+                    self.arrow = None;
                 } else {
                     self.arrow = Some(active_arrow);
                 }
@@ -519,6 +670,24 @@ impl GameState {
                         return (arc_points, Some((hit_points, simulated_arrow.pos)), None);
                     }
                 }
+            } else if self.config.mode == LevelMode::KnightSiege {
+                if let Some(knight) = &self.knight {
+                    if let Some(hit_zone) =
+                        score_knight_hit(previous_position, simulated_arrow.pos, knight)
+                    {
+                        let preview_points = match hit_zone {
+                            KnightHitZone::Head if knight.helmet_on => 10,
+                            KnightHitZone::Head => 25,
+                            KnightHitZone::Shield | KnightHitZone::Foot => 0,
+                        };
+                        arc_points.push(simulated_arrow.pos);
+                        return (
+                            arc_points,
+                            Some((preview_points, simulated_arrow.pos)),
+                            None,
+                        );
+                    }
+                }
             } else if let Some((hit_points, hit_position)) = score_target_hit_pos(
                 previous_position,
                 simulated_arrow.pos,
@@ -533,7 +702,9 @@ impl GameState {
                 arc_points.push(ground_landing_position);
                 return (arc_points, None, Some(ground_landing_position));
             }
-            let max_preview_x = if self.config.mode == LevelMode::SeagullPoles {
+            let max_preview_x = if self.config.mode == LevelMode::SeagullPoles
+                || self.config.mode == LevelMode::KnightSiege
+            {
                 22.0
             } else {
                 active_target.pos.x + 2.0
@@ -776,12 +947,181 @@ impl GameState {
         }
     }
 
+    fn next_knight_hair_variant(&self) -> KnightHairVariant {
+        let mut seed = self
+            .knight_spawn_count
+            .wrapping_mul(747796405)
+            .wrapping_add(2891336453);
+        seed = ((seed >> ((seed >> 28).wrapping_add(4))) ^ seed).wrapping_mul(277803737);
+        seed ^= seed >> 22;
+        if seed & 1 == 0 {
+            KnightHairVariant::Bald
+        } else {
+            KnightHairVariant::ShortHair
+        }
+    }
+
+    fn update_knight_siege(&mut self, delta_seconds: f32) {
+        if let Some(mut helmet) = self.falling_helmet {
+            if helmet.pos.z > 0.0 || helmet.vel.z > 0.0 {
+                helmet.vel.z -= self.config.gravity * delta_seconds;
+                helmet.pos.x += helmet.vel.x * delta_seconds;
+                helmet.pos.z += helmet.vel.z * delta_seconds;
+                if helmet.pos.z <= 0.0 {
+                    helmet.pos.z = 0.0;
+                    helmet.vel = Vec3::new(0.0, 0.0, 0.0);
+                }
+                self.falling_helmet = Some(helmet);
+            } else {
+                helmet.fade_progress += delta_seconds / 1.2;
+                if helmet.fade_progress >= 1.0 {
+                    self.falling_helmet = None;
+                } else {
+                    self.falling_helmet = Some(helmet);
+                }
+            }
+        }
+
+        if self.archer_dead {
+            self.archer_fade_progress =
+                (self.archer_fade_progress + delta_seconds / ARCHER_DEATH_FADE_SECONDS).min(1.0);
+            if self.archer_fade_progress >= 1.0 {
+                self.round_over = true;
+                self.menu_index = 0;
+                self.charging = false;
+                self.power = 0.0;
+            }
+            return;
+        }
+
+        if self.knight.is_none() {
+            self.knight_spawn_timer -= delta_seconds;
+            if self.knight_spawn_timer <= 0.0 {
+                let hair_variant = self.next_knight_hair_variant();
+                self.knight_spawn_count = self.knight_spawn_count.wrapping_add(1);
+                self.knight = Some(Knight {
+                    pos: Vec3::new(KNIGHT_SPAWN_X, 0.0, 0.0),
+                    helmet_on: true,
+                    hair_variant,
+                    guard_active: false,
+                    guard_timer: 0.0,
+                    anim_time: 0.0,
+                    phase: KnightPhase::Walking,
+                });
+            }
+            return;
+        }
+
+        let arrow_in_flight = self.arrow.is_some() && !self.arrow_bouncing;
+        let mut remove_knight = false;
+        let mut trigger_archer_death = false;
+
+        if let Some(mut knight) = self.knight {
+            knight.anim_time += delta_seconds;
+            if knight.guard_timer > 0.0 {
+                knight.guard_timer = (knight.guard_timer - delta_seconds).max(0.0);
+            }
+            knight.guard_active = arrow_in_flight || knight.guard_timer > 0.0;
+
+            match knight.phase {
+                KnightPhase::Walking => {
+                    knight.pos.x -= KNIGHT_WALK_SPEED * delta_seconds;
+                    if knight.pos.x <= KNIGHT_STRIKE_DISTANCE_X {
+                        knight.pos.x = KNIGHT_STRIKE_DISTANCE_X;
+                        knight.phase = KnightPhase::Striking {
+                            timer: KNIGHT_STRIKE_DURATION_SECONDS,
+                        };
+                    }
+                }
+                KnightPhase::Staggered { timer } => {
+                    let next_timer = timer - delta_seconds;
+                    if next_timer <= 0.0 {
+                        knight.phase = if knight.pos.x <= KNIGHT_STRIKE_DISTANCE_X {
+                            KnightPhase::Striking {
+                                timer: KNIGHT_STRIKE_DURATION_SECONDS,
+                            }
+                        } else {
+                            KnightPhase::Walking
+                        };
+                    } else {
+                        knight.phase = KnightPhase::Staggered { timer: next_timer };
+                    }
+                }
+                KnightPhase::Striking { timer } => {
+                    let next_timer = timer - delta_seconds;
+                    if next_timer <= 0.0 {
+                        trigger_archer_death = true;
+                        knight.phase = KnightPhase::Striking { timer: 0.0 };
+                    } else {
+                        knight.phase = KnightPhase::Striking { timer: next_timer };
+                    }
+                }
+                KnightPhase::Vanishing { fade_progress } => {
+                    let next_fade = fade_progress + delta_seconds / KNIGHT_VANISH_DURATION_SECONDS;
+                    if next_fade >= 1.0 {
+                        remove_knight = true;
+                    } else {
+                        knight.phase = KnightPhase::Vanishing {
+                            fade_progress: next_fade,
+                        };
+                    }
+                }
+            }
+
+            if remove_knight {
+                self.knight = None;
+            } else {
+                self.knight = Some(knight);
+            }
+        }
+
+        if trigger_archer_death {
+            self.archer_dead = true;
+            self.archer_fade_progress = 0.0;
+            self.charging = false;
+            self.power = 0.0;
+        }
+    }
+
     pub fn reset(&mut self) {
         let current_level_index = self.current_level_index;
         let show_aim_arc = self.show_aim_arc;
         *self = Self::new(self.config);
         self.current_level_index = current_level_index;
         self.show_aim_arc = show_aim_arc;
+    }
+}
+
+pub fn score_knight_hit(
+    previous_position: Vec3,
+    current_position: Vec3,
+    knight: &Knight,
+) -> Option<KnightHitZone> {
+    if matches!(knight.phase, KnightPhase::Vanishing { .. }) {
+        return None;
+    }
+    let plane_x = knight.pos.x;
+    let min_x = previous_position.x.min(current_position.x);
+    let max_x = previous_position.x.max(current_position.x);
+    if max_x < plane_x - KNIGHT_HIT_HALF_WIDTH_X || min_x > plane_x + KNIGHT_HIT_HALF_WIDTH_X {
+        return None;
+    }
+    let dx = current_position.x - previous_position.x;
+    let t = if dx.abs() < 1e-6 {
+        0.5
+    } else {
+        ((plane_x - previous_position.x) / dx).clamp(0.0, 1.0)
+    };
+    let hit_z = previous_position.z + (current_position.z - previous_position.z) * t;
+    if hit_z < 0.0 || hit_z > KNIGHT_HEAD_TOP_Z {
+        return None;
+    }
+    if hit_z >= KNIGHT_SHIELD_TOP_Z {
+        Some(KnightHitZone::Head)
+    } else if hit_z >= KNIGHT_FOOT_TOP_Z {
+        Some(KnightHitZone::Shield)
+    } else {
+        Some(KnightHitZone::Foot)
     }
 }
 

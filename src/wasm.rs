@@ -116,7 +116,8 @@ pub extern "C" fn wasm_set_power(draw_power: f32) {
         if game_state.screen == AppScreen::Playing
             && game_state.arrow.is_none()
             && !game_state.round_over
-            && game_state.arrows_left > 0
+            && !game_state.archer_dead
+            && game_state.has_arrow_available()
         {
             game_state.charging = true;
             game_state.power = draw_power.clamp(0.1, 1.0);

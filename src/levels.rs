@@ -73,6 +73,7 @@ pub struct TargetConfig {
 pub enum LevelMode {
     TargetRange,
     SeagullPoles,
+    KnightSiege,
 }
 
 /// Complete data-driven level configuration.
@@ -162,10 +163,18 @@ impl LevelConfig {
         config.round_duration_seconds = 25.0;
         config
     }
+    /// Level 4 setup: armored knights march right-to-left, 2 headshots to kill, unlimited arrows, 60s timer.
+    pub fn level_4() -> Self {
+        let mut config = Self::level_1();
+        config.mode = LevelMode::KnightSiege;
+        config.max_arrows = 0; // Unlimited arrows in KnightSiege
+        config.round_duration_seconds = 60.0;
+        config
+    }
 }
 
 /// Returns all selectable levels in menu order.
-pub fn available_levels() -> [LevelEntry; 3] {
+pub fn available_levels() -> [LevelEntry; 4] {
     [
         LevelEntry {
             number: 1,
@@ -181,6 +190,11 @@ pub fn available_levels() -> [LevelEntry; 3] {
             number: 3,
             label: "LEVEL 3",
             config: LevelConfig::level_3(),
+        },
+        LevelEntry {
+            number: 4,
+            label: "LEVEL 4",
+            config: LevelConfig::level_4(),
         },
     ]
 }

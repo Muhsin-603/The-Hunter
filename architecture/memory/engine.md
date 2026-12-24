@@ -41,3 +41,10 @@ Pure simulation and projection. Zero `std::io`, zero `crossterm`. Uses angled 3/
 - Exit: despawns at `x > 22.0` (going right) or `x < -4.0` (going left).
 - `score_seagull_hit`: flying head `15`, flying body `10`, perched head `10`, perched body `5`. Head center `pos.z + 0.42` (radius `0.26` perched / `0.28` flying); body radius `0.55` perched / `0.62` flying.
 - Hit frees reserved pole immediately (`is_empty = true`), drops seagull under gravity to `z = 0.0`, then fades in `Vanishing` **only after** hitting ground.
+
+## Level 4 Knight Siege
+- Types: `KnightHairVariant` (`Bald` | `ShortHair`), `KnightHitZone` (`Head` | `Shield` | `Foot`), `KnightPhase` (`Walking`, `Staggered`, `Striking`, `Vanishing`), `Knight`, `FallingHelmet`.
+- Single knight spawns off-screen right at `x = 23.5` (first at `0.4s`, immediate `0.0s` respawn after kill vanish). Walks left at `1.65`; strikes at sword reach `x <= 5.4` (`0.45s` windup) then fades archer out over `0.8s` and sets `round_over = true`.
+- Variant hash uses `knight_spawn_count` only (frame-rate independent for native/WASM parity). Revealed head shown only when `!helmet_on`.
+- Unlimited arrows (`has_arrow_available()` checks `KnightSiege || arrows_left > 0`).
+- Hitboxes (`x` half-width `0.9`, `y = 0.0`): `Foot` (`0.0..1.1`), `Shield` (`1.1..4.5`), `Head` (`4.5..6.4`). Any hit staggers `1.0s`. `Shield`/`Foot` bounce arrow (`arrow_bouncing = true`, reversed `vel.x`). `Head` hit #1 pops `FallingHelmet` (`+10`); hit #2 kills (`+25`, `Vanishing`, immediate respawn).

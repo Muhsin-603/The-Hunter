@@ -17,7 +17,8 @@ Pure rendering into a single pre-allocated ANSI `String` (flushed once per tick 
 - `HB_SEAGULL_FLY_1`, `HB_SEAGULL_FLY_2`, `HB_SEAGULL_LAND` (`16x14`), `HB_SEAGULL_SIT` (`12x10`): white/grayscale body, yellow beak/legs revealed. Mirrored horizontally when `facing_right` via `draw_color_halfblock_sprite_ex`.
 - `HB_POLE_1` (`8x16`): bollard post, green cap revealed.
 - `HB_POLE_2` (`8x16`): grayscale wooden piling.
-- `draw_color_halfblock_sprite_ex` also supports dithered gradient `fade_progress` (`0.0..=1.0`) for ground-only seagull vanishing.
+- **Level 4 knights (`src/knight_sprites.rs`):** 15 sprites baked from `assets/knights/*.png` (`28x32` standing/walk/guard, `38x32` strike) + `HB_KNIGHT_HELMET` (`10x8`). Armor/scarf grayscale; unhelmeted frames stamp a sculpted `7x6` left-facing side-profile head overlay with dark pixel eye (`(22,22,26)`), brow, nose/jaw, warm skin tone (`(232,190,152)`), and warm brown hair (`(156,94,48)`) vs specular bald dome (`(246,214,184)`).
+- `draw_color_halfblock_sprite_ex` also supports dithered gradient `fade_progress` (`0.0..=1.0`) for ground-only seagull vanishing, knight death, falling helmet, and archer death.
 
 ## World, HUD & Sun-Clock
 - Separate sun removed; combined into `draw_round_clock` at top-center (`dot_x = dot_width/2`, `dot_y = 20`, `radius = 9.0`): dithered Braille halo, 8 radiating rays, bezel, clockwise-shrinking sector, sweeping hand, `{:>2}s` label below.

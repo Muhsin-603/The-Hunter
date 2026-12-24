@@ -4,7 +4,8 @@ Follow [architecture/memory/README.md](architecture/memory/README.md) and [GEMIN
 
 ## Workflow
 1. Check the relevant file(s) in `architecture/memory/` before editing.
-2. Write or update failing unit tests in `tests/engine_tests.rs` before implementing simulation changes in `src/engine.rs`.
+2. **Mandatory:** Default to the `/egm` (`egm-lite`) workflow for coding tasks in this workspace (`critique pause` -> `checklist` -> `goldfish`/`review` -> `exec` -> `review`).
+3. Write or update failing unit tests in `tests/engine_tests.rs` before implementing simulation changes in `src/engine.rs`.
 3. Keep `src/engine.rs` and `src/assets.rs` 100% pure (zero `std::io`, zero `crossterm` imports) so tests run fast and headless.
 4. Render each frame into a single pre-allocated `String` and flush once per tick in `src/main.rs`.
 5. Verify `cargo test` and `cargo build --release` after changes, and keep an eye on release `.exe` size.
