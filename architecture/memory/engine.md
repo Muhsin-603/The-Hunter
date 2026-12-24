@@ -44,7 +44,8 @@ Pure simulation and projection. Zero `std::io`, zero `crossterm`. Uses angled 3/
 
 ## Level 4 Knight Siege
 - Types: `KnightHairVariant` (`Bald` | `ShortHair`), `KnightHitZone` (`Head` | `Shield` | `Foot`), `KnightPhase` (`Walking`, `Staggered`, `Striking`, `Vanishing`), `Knight`, `FallingHelmet`.
-- Single knight spawns off-screen right at `x = 23.5` (first at `0.4s`, immediate `0.0s` respawn after kill vanish). Walks left at `1.65`; strikes at sword reach `x <= 5.4` (`0.45s` windup) then fades archer out over `0.8s` and sets `round_over = true`.
+- All knight delays, movement speeds, spawn/strike distances, fade durations, and hitbox bounds come from `self.config.knight` (`KnightConfig` in `src/levels.rs`).
+- Single knight spawns off-screen right at `spawn_x` (`23.5`, first at `0.4s`, respawn `2.0s` after kill vanish). Walks left at `walk_speed` (`1.65`); strikes at sword reach `x <= strike_distance_x` (`5.4`, `0.45s` windup) then fades archer out over `0.8s` and sets `round_over = true`.
 - Variant hash uses `knight_spawn_count` only (frame-rate independent for native/WASM parity). Revealed head shown only when `!helmet_on`.
 - Unlimited arrows (`has_arrow_available()` checks `KnightSiege || arrows_left > 0`).
-- Hitboxes (`x` half-width `0.9`, `y = 0.0`): `Foot` (`0.0..1.1`), `Shield` (`1.1..4.5`), `Head` (`4.5..6.4`). Any hit staggers `1.0s`. `Shield`/`Foot` bounce arrow (`arrow_bouncing = true`, reversed `vel.x`). `Head` hit #1 pops `FallingHelmet` (`+10`); hit #2 kills (`+25`, `Vanishing`, immediate respawn).
+- Hitboxes (`x` half-width `0.9`, `y = 0.0`): `Foot` (`0.0..1.1`), `Shield` (`1.1..4.5`), `Head` (`4.5..6.4`). Any hit staggers `1.0s`. `Shield`/`Foot` bounce arrow (`arrow_bouncing = true`, reversed `vel.x`). `Head` hit #1 pops `FallingHelmet` (`+10`); hit #2 kills (`+25`, `Vanishing`, `2.0s` respawn delay).

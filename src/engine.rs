@@ -1,6 +1,6 @@
 use crate::levels::{
-    available_levels, level_by_index, GridConfig, LevelConfig, LevelMode, TargetConfig,
-    TargetMotion, WindConfig, WindPattern,
+    available_levels, level_by_index, GridConfig, KnightConfig, LevelConfig, LevelMode,
+    TargetConfig, TargetMotion, WindConfig, WindPattern,
 };
 
 /// 3D world vector (`x`: downrange, `y`: lateral, `z`: vertical height).
@@ -127,19 +127,6 @@ const SEAGULL_TRANSITION_SECONDS: f32 = 0.35;
 const SEAGULL_FLIGHT_SPEED: f32 = 5.4;
 const SEAGULL_VANISH_DURATION_SECONDS: f32 = 0.9;
 
-const KNIGHT_SPAWN_X: f32 = 23.5;
-const KNIGHT_STRIKE_DISTANCE_X: f32 = 5.4;
-const KNIGHT_WALK_SPEED: f32 = 1.65;
-const KNIGHT_RESPAWN_INTERVAL_SECONDS: f32 = 0.0;
-const KNIGHT_STAGGER_DURATION_SECONDS: f32 = 1.0;
-const KNIGHT_STRIKE_DURATION_SECONDS: f32 = 0.45;
-const KNIGHT_VANISH_DURATION_SECONDS: f32 = 0.75;
-const ARCHER_DEATH_FADE_SECONDS: f32 = 0.8;
-const KNIGHT_HIT_HALF_WIDTH_X: f32 = 0.9;
-const KNIGHT_FOOT_TOP_Z: f32 = 1.1;
-const KNIGHT_SHIELD_TOP_Z: f32 = 4.5;
-const KNIGHT_HEAD_TOP_Z: f32 = 6.4;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KnightHairVariant {
     Bald,
@@ -222,7 +209,7 @@ impl GameState {
             (Vec::new(), 0.0)
         };
         let knight_spawn_timer = if config.mode == LevelMode::KnightSiege {
-            0.4
+            config.knight.first_spawn_delay_seconds
         } else {
             0.0
         };
@@ -537,11 +524,14 @@ impl GameState {
             if self.config.mode == LevelMode::KnightSiege {
                 if !self.arrow_bouncing {
                     if let Some(mut knight) = self.knight {
-                        if let Some(hit_zone) =
-                            score_knight_hit(previous_position, active_arrow.pos, &knight)
-                        {
+                        if let Some(hit_zone) = score_knight_hit(
+                            previous_position,
+                            active_arrow.pos,
+                            &knight,
+                            &self.config.knight,
+                        ) {
                             knight.phase = KnightPhase::Staggered {
-                                timer: KNIGHT_STAGGER_DURATION_SECONDS,
+                                timer: self.config.knight.stagger_duration_seconds,
                             };
                             match hit_zone {
                                 KnightHitZone::Head => {
@@ -560,7 +550,8 @@ impl GameState {
                                         };
                                         self.score += 25;
                                         self.last_hit = Some(25);
-                                        self.knight_spawn_timer = KNIGHT_RESPAWN_INTERVAL_SECONDS;
+                                        self.knight_spawn_timer =
+                                            self.config.knight.respawn_interval_seconds;
                                     }
                                     self.knight = Some(knight);
                                     self.arrow = None;
@@ -672,9 +663,12 @@ impl GameState {
                 }
             } else if self.config.mode == LevelMode::KnightSiege {
                 if let Some(knight) = &self.knight {
-                    if let Some(hit_zone) =
-                        score_knight_hit(previous_position, simulated_arrow.pos, knight)
-                    {
+                    if let Some(hit_zone) = score_knight_hit(
+                        previous_position,
+                        simulated_arrow.pos,
+                        knight,
+                        &self.config.knight,
+                    ) {
                         let preview_points = match hit_zone {
                             KnightHitZone::Head if knight.helmet_on => 10,
                             KnightHitZone::Head => 25,
@@ -983,8 +977,9 @@ impl GameState {
         }
 
         if self.archer_dead {
+            let fade_duration = self.config.knight.archer_death_fade_seconds.max(0.05);
             self.archer_fade_progress =
-                (self.archer_fade_progress + delta_seconds / ARCHER_DEATH_FADE_SECONDS).min(1.0);
+                (self.archer_fade_progress + delta_seconds / fade_duration).min(1.0);
             if self.archer_fade_progress >= 1.0 {
                 self.round_over = true;
                 self.menu_index = 0;
@@ -1000,7 +995,7 @@ impl GameState {
                 let hair_variant = self.next_knight_hair_variant();
                 self.knight_spawn_count = self.knight_spawn_count.wrapping_add(1);
                 self.knight = Some(Knight {
-                    pos: Vec3::new(KNIGHT_SPAWN_X, 0.0, 0.0),
+                    pos: Vec3::new(self.config.knight.spawn_x, 0.0, 0.0),
                     helmet_on: true,
                     hair_variant,
                     guard_active: false,
@@ -1025,20 +1020,20 @@ impl GameState {
 
             match knight.phase {
                 KnightPhase::Walking => {
-                    knight.pos.x -= KNIGHT_WALK_SPEED * delta_seconds;
-                    if knight.pos.x <= KNIGHT_STRIKE_DISTANCE_X {
-                        knight.pos.x = KNIGHT_STRIKE_DISTANCE_X;
+                    knight.pos.x -= self.config.knight.walk_speed * delta_seconds;
+                    if knight.pos.x <= self.config.knight.strike_distance_x {
+                        knight.pos.x = self.config.knight.strike_distance_x;
                         knight.phase = KnightPhase::Striking {
-                            timer: KNIGHT_STRIKE_DURATION_SECONDS,
+                            timer: self.config.knight.strike_duration_seconds,
                         };
                     }
                 }
                 KnightPhase::Staggered { timer } => {
                     let next_timer = timer - delta_seconds;
                     if next_timer <= 0.0 {
-                        knight.phase = if knight.pos.x <= KNIGHT_STRIKE_DISTANCE_X {
+                        knight.phase = if knight.pos.x <= self.config.knight.strike_distance_x {
                             KnightPhase::Striking {
-                                timer: KNIGHT_STRIKE_DURATION_SECONDS,
+                                timer: self.config.knight.strike_duration_seconds,
                             }
                         } else {
                             KnightPhase::Walking
@@ -1057,7 +1052,8 @@ impl GameState {
                     }
                 }
                 KnightPhase::Vanishing { fade_progress } => {
-                    let next_fade = fade_progress + delta_seconds / KNIGHT_VANISH_DURATION_SECONDS;
+                    let vanish_duration = self.config.knight.vanish_duration_seconds.max(0.05);
+                    let next_fade = fade_progress + delta_seconds / vanish_duration;
                     if next_fade >= 1.0 {
                         remove_knight = true;
                     } else {
@@ -1096,6 +1092,7 @@ pub fn score_knight_hit(
     previous_position: Vec3,
     current_position: Vec3,
     knight: &Knight,
+    knight_config: &KnightConfig,
 ) -> Option<KnightHitZone> {
     if matches!(knight.phase, KnightPhase::Vanishing { .. }) {
         return None;
@@ -1103,7 +1100,9 @@ pub fn score_knight_hit(
     let plane_x = knight.pos.x;
     let min_x = previous_position.x.min(current_position.x);
     let max_x = previous_position.x.max(current_position.x);
-    if max_x < plane_x - KNIGHT_HIT_HALF_WIDTH_X || min_x > plane_x + KNIGHT_HIT_HALF_WIDTH_X {
+    if max_x < plane_x - knight_config.hit_half_width_x
+        || min_x > plane_x + knight_config.hit_half_width_x
+    {
         return None;
     }
     let dx = current_position.x - previous_position.x;
@@ -1113,12 +1112,12 @@ pub fn score_knight_hit(
         ((plane_x - previous_position.x) / dx).clamp(0.0, 1.0)
     };
     let hit_z = previous_position.z + (current_position.z - previous_position.z) * t;
-    if hit_z < 0.0 || hit_z > KNIGHT_HEAD_TOP_Z {
+    if hit_z < 0.0 || hit_z > knight_config.head_top_z {
         return None;
     }
-    if hit_z >= KNIGHT_SHIELD_TOP_Z {
+    if hit_z >= knight_config.shield_top_z {
         Some(KnightHitZone::Head)
-    } else if hit_z >= KNIGHT_FOOT_TOP_Z {
+    } else if hit_z >= knight_config.foot_top_z {
         Some(KnightHitZone::Shield)
     } else {
         Some(KnightHitZone::Foot)

@@ -1117,7 +1117,12 @@ fn web_spacebar_and_settings_modal_guards_are_wired() {
 
 #[test]
 fn level_4_knight_spawns_single_unit_and_allows_unlimited_arrows() {
-    let mut game_state = GameState::new(LevelConfig::level_4());
+    let level_4 = LevelConfig::level_4();
+    assert!((level_4.knight.respawn_interval_seconds - 2.0).abs() < 1e-4);
+    assert!((level_4.knight.spawn_x - 23.5).abs() < 1e-4);
+    assert!((level_4.knight.strike_distance_x - 5.4).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
     assert_eq!(game_state.config.mode, LevelMode::KnightSiege);
     assert!((game_state.config.round_duration_seconds - 60.0).abs() < 1e-4);
@@ -1142,7 +1147,12 @@ fn level_4_knight_spawns_single_unit_and_allows_unlimited_arrows() {
 
 #[test]
 fn level_4_knight_shield_and_foot_bounce_and_stagger() {
-    let mut game_state = GameState::new(LevelConfig::level_4());
+    let level_4 = LevelConfig::level_4();
+    assert!((level_4.knight.respawn_interval_seconds - 2.0).abs() < 1e-4);
+    assert!((level_4.knight.spawn_x - 23.5).abs() < 1e-4);
+    assert!((level_4.knight.strike_distance_x - 5.4).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
     game_state.knight = Some(Knight {
         pos: Vec3::new(12.0, 0.0, 0.0),
@@ -1180,8 +1190,13 @@ fn level_4_knight_shield_and_foot_bounce_and_stagger() {
 }
 
 #[test]
-fn level_4_headshots_pop_helmet_then_kill_and_respawn_immediately() {
-    let mut game_state = GameState::new(LevelConfig::level_4());
+fn level_4_headshots_pop_helmet_then_kill_and_respawn_after_delay() {
+    let level_4 = LevelConfig::level_4();
+    assert!((level_4.knight.respawn_interval_seconds - 2.0).abs() < 1e-4);
+    assert!((level_4.knight.spawn_x - 23.5).abs() < 1e-4);
+    assert!((level_4.knight.strike_distance_x - 5.4).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
     game_state.knight = Some(Knight {
         pos: Vec3::new(12.0, 0.0, 0.0),
@@ -1205,7 +1220,7 @@ fn level_4_headshots_pop_helmet_then_kill_and_respawn_immediately() {
     assert!(matches!(knight.phase, KnightPhase::Staggered { .. }));
     assert_eq!(game_state.score, 10);
 
-    // Second headshot kills knight (enters Vanishing) and sets immediate respawn
+    // Second headshot kills knight (enters Vanishing) and sets 2.0s respawn timer
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(11.0, 0.0, 5.4),
         vel: Vec3::new(25.0, 0.0, 0.0),
@@ -1214,19 +1229,30 @@ fn level_4_headshots_pop_helmet_then_kill_and_respawn_immediately() {
     let knight = game_state.knight.expect("knight should briefly vanish");
     assert!(matches!(knight.phase, KnightPhase::Vanishing { .. }));
     assert_eq!(game_state.score, 35);
-    assert!(game_state.knight_spawn_timer <= 0.0);
+    assert!((game_state.knight_spawn_timer - 2.0).abs() < 0.05);
 
-    // Once vanish completes, the next knight spawns immediately
-    for _ in 0..20 {
+    // Finish vanish (~0.75s); new knight should still be waiting briefly
+    for _ in 0..16 {
         game_state.tick(0.05);
     }
-    let next_knight = game_state.knight.expect("next knight must spawn immediately");
+    assert!(game_state.knight.is_none(), "knight should wait 2.0s after vanish");
+
+    // After the 2.0s delay, the next knight spawns
+    for _ in 0..45 {
+        game_state.tick(0.05);
+    }
+    let next_knight = game_state.knight.expect("next knight must spawn after 2.0s delay");
     assert!(next_knight.helmet_on);
 }
 
 #[test]
 fn level_4_knight_strikes_archer_and_ends_game() {
-    let mut game_state = GameState::new(LevelConfig::level_4());
+    let level_4 = LevelConfig::level_4();
+    assert!((level_4.knight.respawn_interval_seconds - 2.0).abs() < 1e-4);
+    assert!((level_4.knight.spawn_x - 23.5).abs() < 1e-4);
+    assert!((level_4.knight.strike_distance_x - 5.4).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
     game_state.knight = Some(Knight {
         pos: Vec3::new(5.6, 0.0, 0.0),
@@ -1257,7 +1283,12 @@ fn level_4_knight_strikes_archer_and_ends_game() {
 
 #[test]
 fn level_4_unhelmeted_knight_renders_crisp_head_hair_and_dark_eye() {
-    let mut game_state = GameState::new(LevelConfig::level_4());
+    let level_4 = LevelConfig::level_4();
+    assert!((level_4.knight.respawn_interval_seconds - 2.0).abs() < 1e-4);
+    assert!((level_4.knight.spawn_x - 23.5).abs() < 1e-4);
+    assert!((level_4.knight.strike_distance_x - 5.4).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
     game_state.knight = Some(Knight {
         pos: Vec3::new(12.0, 0.0, 0.0),

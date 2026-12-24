@@ -76,6 +76,44 @@ pub enum LevelMode {
     KnightSiege,
 }
 
+/// Data-driven Level 4 knight timing, movement, fade, and hitbox tuning.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KnightConfig {
+    pub spawn_x: f32,
+    pub strike_distance_x: f32,
+    pub walk_speed: f32,
+    pub first_spawn_delay_seconds: f32,
+    pub respawn_interval_seconds: f32,
+    pub stagger_duration_seconds: f32,
+    pub strike_duration_seconds: f32,
+    pub vanish_duration_seconds: f32,
+    pub archer_death_fade_seconds: f32,
+    pub hit_half_width_x: f32,
+    pub foot_top_z: f32,
+    pub shield_top_z: f32,
+    pub head_top_z: f32,
+}
+
+impl Default for KnightConfig {
+    fn default() -> Self {
+        Self {
+            spawn_x: 23.5,
+            strike_distance_x: 5.4,
+            walk_speed: 1.65,
+            first_spawn_delay_seconds: 0.4,
+            respawn_interval_seconds: 2.0,
+            stagger_duration_seconds: 1.0,
+            strike_duration_seconds: 0.45,
+            vanish_duration_seconds: 0.75,
+            archer_death_fade_seconds: 0.8,
+            hit_half_width_x: 0.9,
+            foot_top_z: 1.1,
+            shield_top_z: 4.5,
+            head_top_z: 6.4,
+        }
+    }
+}
+
 /// Complete data-driven level configuration.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelConfig {
@@ -85,6 +123,7 @@ pub struct LevelConfig {
     pub archer_pos: Vec3,
     pub target: TargetConfig,
     pub wind: WindConfig,
+    pub knight: KnightConfig,
     pub gravity: f32,
     pub max_speed: f32,
     pub charge_rate: f32,
@@ -134,6 +173,7 @@ impl LevelConfig {
                 amplitude_y: 1.6,
                 pattern: WindPattern::Sine { frequency: 0.7 },
             },
+            knight: KnightConfig::default(),
             gravity: 9.8,
             max_speed: 30.0,
             charge_rate: 0.85,
@@ -169,6 +209,21 @@ impl LevelConfig {
         config.mode = LevelMode::KnightSiege;
         config.max_arrows = 0; // Unlimited arrows in KnightSiege
         config.round_duration_seconds = 60.0;
+        config.knight = KnightConfig {
+            spawn_x: 23.5,
+            strike_distance_x: 5.4,
+            walk_speed: 1.65,
+            first_spawn_delay_seconds: 0.4,
+            respawn_interval_seconds: 2.0,
+            stagger_duration_seconds: 1.0,
+            strike_duration_seconds: 0.45,
+            vanish_duration_seconds: 0.75,
+            archer_death_fade_seconds: 0.8,
+            hit_half_width_x: 0.9,
+            foot_top_z: 1.1,
+            shield_top_z: 4.5,
+            head_top_z: 6.4,
+        };
         config
     }
 }
