@@ -409,7 +409,8 @@ fn draw_poles_and_seagulls(canvas: &mut MixedCanvas, game_state: &GameState) {
         match seagull.phase {
             SeagullPhase::Approaching { .. }
             | SeagullPhase::Waiting { .. }
-            | SeagullPhase::FlyingAway => {
+            | SeagullPhase::FlyingAway
+            | SeagullPhase::Orbiting => {
                 let wing_up = ((seagull.anim_time / 0.18) as u32) % 2 == 0;
                 let sprite = if wing_up {
                     &sixel_sprites::HB_SEAGULL_FLY_1
@@ -451,6 +452,52 @@ fn draw_poles_and_seagulls(canvas: &mut MixedCanvas, game_state: &GameState) {
 
 fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
+
+    if let Some(summoner) = &game_state.praying_knight {
+        let (base_dot_x, base_dot_y) = project_dot(summoner.pos, grid);
+        let (summoner_col, summoner_row) = project_iso(summoner.pos, grid);
+        let fade_progress = match summoner.phase {
+            KnightPhase::Vanishing { fade_progress } => fade_progress,
+            _ => 0.0,
+        };
+        if fade_progress < 0.7 {
+            canvas.draw_shadow_ellipse(base_dot_x + 1, base_dot_y + 2, 16, 3);
+        }
+        let is_staggered = matches!(summoner.phase, KnightPhase::Staggered { .. });
+        let stagger_offset = if is_staggered { 1 } else { 0 };
+        let walk_frame_on = !is_staggered && (((summoner.anim_time / 0.28) as u32) % 2 == 1);
+        let sprite = if game_state.praying_knight_kneeling {
+            if summoner.helmet_on {
+                &knight_sprites::HB_KNIGHT_HELM_PRAY
+            } else {
+                match summoner.hair_variant {
+                    KnightHairVariant::Bald => &knight_sprites::HB_KNIGHT_BALD_PRAY,
+                    KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_PRAY,
+                }
+            }
+        } else if summoner.helmet_on {
+            if walk_frame_on {
+                &knight_sprites::HB_KNIGHT_HELM_WALK
+            } else {
+                &knight_sprites::HB_KNIGHT_HELM_IDLE
+            }
+        } else {
+            match (summoner.hair_variant, walk_frame_on) {
+                (KnightHairVariant::Bald, true) => &knight_sprites::HB_KNIGHT_BALD_WALK,
+                (KnightHairVariant::Bald, false) => &knight_sprites::HB_KNIGHT_BALD_IDLE,
+                (KnightHairVariant::ShortHair, true) => &knight_sprites::HB_KNIGHT_HAIR_WALK,
+                (KnightHairVariant::ShortHair, false) => &knight_sprites::HB_KNIGHT_HAIR_IDLE,
+            }
+        };
+        draw_color_halfblock_sprite_ex(
+            canvas,
+            summoner_col - 14 + stagger_offset,
+            summoner_row - 16,
+            sprite,
+            false,
+            fade_progress,
+        );
+    }
 
     if let Some(knight) = &game_state.knight {
         let (base_dot_x, base_dot_y) = project_dot(knight.pos, grid);
@@ -591,9 +638,10 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
             if point_index % 2 == 0 {
                 canvas.set_dot(shadow_dot_x, shadow_dot_y, 85);
             }
-            if game_state.config.mode == LevelMode::SeagullPoles
-                || game_state.config.mode == LevelMode::KnightSiege
-            {
+            if matches!(
+                game_state.config.mode,
+                LevelMode::SeagullPoles | LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+            ) {
                 // Draw on the overlay layer so poles and seagulls never hide the aim arc
                 if point_index % 2 == 0 {
                     let (arc_column, arc_row) = project_iso(*world_point, grid);
@@ -849,13 +897,23 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     } else {
         "=="
     };
-    let arrows_label = if game_state.config.mode == LevelMode::KnightSiege {
+    let arrows_label = if matches!(
+        game_state.config.mode,
+        LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+    ) {
         "INF".to_string()
     } else {
         format!("{}/{}", game_state.arrows_left, game_state.config.max_arrows)
     };
     let hit_status_label = match game_state.last_hit {
-        Some(0) if game_state.config.mode == LevelMode::KnightSiege => "BLOCKED!".to_string(),
+        Some(0)
+            if matches!(
+                game_state.config.mode,
+                LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+            ) =>
+        {
+            "BLOCKED!".to_string()
+        }
         Some(0) => "MISS!".to_string(),
         Some(hit_points) => format!("HIT +{hit_points}!"),
         None => String::new(),
@@ -1473,6 +1531,10 @@ pub fn render_frame_with_modals(
                 LevelMode::TargetRange => draw_target(&mut canvas, game_state),
                 LevelMode::SeagullPoles => draw_poles_and_seagulls(&mut canvas, game_state),
                 LevelMode::KnightSiege => draw_knight_siege(&mut canvas, game_state),
+                LevelMode::KnightSummonerPair => {
+                    draw_knight_siege(&mut canvas, game_state);
+                    draw_poles_and_seagulls(&mut canvas, game_state);
+                }
             }
             draw_archer(&mut canvas, game_state);
             draw_flying_arrow(&mut canvas, game_state);

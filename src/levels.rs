@@ -74,6 +74,7 @@ pub enum LevelMode {
     TargetRange,
     SeagullPoles,
     KnightSiege,
+    KnightSummonerPair,
 }
 
 /// Data-driven Level 4 knight timing, movement, fade, and hitbox tuning.
@@ -114,6 +115,42 @@ impl Default for KnightConfig {
     }
 }
 
+/// Data-driven Level 5 knight-pair & summoned circling-seagull tuning.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct KnightPairConfig {
+    pub praying_stop_x: f32,
+    pub praying_spawn_offset_x: f32,
+    pub praying_hit_half_width_x: f32,
+    pub praying_foot_top_z: f32,
+    pub praying_shield_top_z: f32,
+    pub praying_head_top_z: f32,
+    pub pair_respawn_interval_seconds: f32,
+    pub seagull_resummon_delay_seconds: f32,
+    pub seagull_orbit_radius_x: f32,
+    pub seagull_orbit_radius_z: f32,
+    pub seagull_orbit_center_z: f32,
+    pub seagull_orbit_angular_speed: f32,
+}
+
+impl Default for KnightPairConfig {
+    fn default() -> Self {
+        Self {
+            praying_stop_x: 18.0,
+            praying_spawn_offset_x: 2.2,
+            praying_hit_half_width_x: 0.9,
+            praying_foot_top_z: 0.9,
+            praying_shield_top_z: 3.2,
+            praying_head_top_z: 4.8,
+            pair_respawn_interval_seconds: 2.5,
+            seagull_resummon_delay_seconds: 2.0,
+            seagull_orbit_radius_x: 2.6,
+            seagull_orbit_radius_z: 2.4,
+            seagull_orbit_center_z: 3.6,
+            seagull_orbit_angular_speed: 2.1,
+        }
+    }
+}
+
 /// Complete data-driven level configuration.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelConfig {
@@ -124,6 +161,7 @@ pub struct LevelConfig {
     pub target: TargetConfig,
     pub wind: WindConfig,
     pub knight: KnightConfig,
+    pub pair: KnightPairConfig,
     pub gravity: f32,
     pub max_speed: f32,
     pub charge_rate: f32,
@@ -174,6 +212,7 @@ impl LevelConfig {
                 pattern: WindPattern::Sine { frequency: 0.7 },
             },
             knight: KnightConfig::default(),
+            pair: KnightPairConfig::default(),
             gravity: 9.8,
             max_speed: 30.0,
             charge_rate: 0.85,
@@ -226,10 +265,20 @@ impl LevelConfig {
         };
         config
     }
+
+    /// Level 5 setup: paired normal knight + kneeling praying knight summoning a circling seagull.
+    pub fn level_5() -> Self {
+        let mut config = Self::level_4();
+        config.mode = LevelMode::KnightSummonerPair;
+        config.max_arrows = 0; // Unlimited arrows
+        config.round_duration_seconds = 60.0;
+        config.pair = KnightPairConfig::default();
+        config
+    }
 }
 
 /// Returns all selectable levels in menu order.
-pub fn available_levels() -> [LevelEntry; 4] {
+pub fn available_levels() -> [LevelEntry; 5] {
     [
         LevelEntry {
             number: 1,
@@ -250,6 +299,11 @@ pub fn available_levels() -> [LevelEntry; 4] {
             number: 4,
             label: "LEVEL 4",
             config: LevelConfig::level_4(),
+        },
+        LevelEntry {
+            number: 5,
+            label: "LEVEL 5",
+            config: LevelConfig::level_5(),
         },
     ]
 }

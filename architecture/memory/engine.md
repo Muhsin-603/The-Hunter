@@ -49,3 +49,11 @@ Pure simulation and projection. Zero `std::io`, zero `crossterm`. Uses angled 3/
 - Variant hash uses `knight_spawn_count` only (frame-rate independent for native/WASM parity). Revealed head shown only when `!helmet_on`.
 - Unlimited arrows (`has_arrow_available()` checks `KnightSiege || arrows_left > 0`).
 - Hitboxes (`x` half-width `0.9`, `y = 0.0`): `Foot` (`0.0..1.1`), `Shield` (`1.1..4.5`), `Head` (`4.5..6.4`). Any hit staggers `1.0s`. `Shield`/`Foot` bounce arrow (`arrow_bouncing = true`, reversed `vel.x`). `Head` hit #1 pops `FallingHelmet` (`+10`); hit #2 kills (`+25`, `Vanishing`, `2.0s` respawn delay).
+
+## Level 5 Knight Summoner Pair
+- `SeagullPhase::Orbiting` circles the front knight (or praying knight fallback) in `(x, z)` at `y = 0.0` using `KnightPairConfig`.
+- `GameState` adds `praying_knight`, `praying_knight_kneeling`, `summoned_seagull_respawn_timer`, `summoned_seagull_angle`.
+- Pair spawns with normal knight at `spawn_x` (`23.5`) and praying knight at `spawn_x + praying_spawn_offset_x` (`25.7`). Praying knight stops at `praying_stop_x` (`18.0`), kneels (`praying_knight_kneeling = true`), and summons an `Orbiting` seagull.
+- Arrow hit order & preview: `Orbiting` seagull (`+10`, stops arrow, `2.0s` resummon timer) -> front knight -> praying knight (lower kneeling hitboxes via `praying_knight_hit_config()`).
+- Normal knight death promotes praying knight to front advancing knight (`praying_knight_kneeling = false`) and releases orbiting seagull (`FlyingAway`). Praying knight death stops summoning and releases orbiting seagull. Pair respawns `2.5s` after both knights are cleared.
+

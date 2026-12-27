@@ -475,15 +475,17 @@ fn round_timer_counts_down_from_fifteen_and_ends_round_at_zero() {
 #[test]
 fn level_select_lists_level_1_and_loads_config_into_playing() {
     let levels = available_levels();
-    assert_eq!(levels.len(), 4);
+    assert_eq!(levels.len(), 5);
     assert_eq!(levels[0].label, "LEVEL 1");
     assert_eq!(levels[1].label, "LEVEL 2");
     assert_eq!(levels[2].label, "LEVEL 3");
     assert_eq!(levels[3].label, "LEVEL 4");
+    assert_eq!(levels[4].label, "LEVEL 5");
     assert_eq!(level_by_index(0), Some(levels[0].config));
     assert_eq!(level_by_index(1), Some(levels[1].config));
     assert_eq!(level_by_index(2), Some(levels[2].config));
     assert_eq!(level_by_index(3), Some(levels[3].config));
+    assert_eq!(level_by_index(4), Some(levels[4].config));
     assert_eq!(level_by_index(99), None);
 
     let mut game_state = GameState::new(levels[0].config);
@@ -505,7 +507,7 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
     assert!(frame_output.contains("[ LEVEL 4 ]"));
     assert!(frame_output.contains("[ BACK ]"));
 
-    // Navigation cycles between Level 1 (0), Level 2 (1), Level 3 (2), Level 4 (3), and Back (4)
+    // Navigation cycles between Level 1 (0)..Level 5 (4) and Back (5)
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 1);
     game_state.menu_next();
@@ -514,6 +516,8 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
     assert_eq!(game_state.menu_index, 3);
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 4);
+    game_state.menu_next();
+    assert_eq!(game_state.menu_index, 5);
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 0);
 
@@ -752,8 +756,8 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     }
     assert_eq!(round_over_button_rects(&grid, true).len(), 4);
 
-    // Round Over on Level 4 (last level) omits NEXT LEVEL
-    assert!(game_state.load_level_index(3));
+    // Round Over on Level 5 (last level) omits NEXT LEVEL
+    assert!(game_state.load_level_index(4));
     assert_eq!(game_state.next_level_index(), None);
     game_state.round_over = true;
     game_state.menu_index = 0;
@@ -1305,3 +1309,304 @@ fn level_4_unhelmeted_knight_renders_crisp_head_hair_and_dark_eye() {
     assert!(frame_output.contains("232;190;152"), "unhelmeted knight should show warm skin tone");
     assert!(frame_output.contains("22;22;26"), "unhelmeted knight should show dark pixel eye");
 }
+
+#[test]
+fn level_5_spawns_pair_and_praying_knight_kneels_and_summons_orbiting_seagull() {
+    let level_5 = LevelConfig::level_5();
+    assert_eq!(level_5.mode, LevelMode::KnightSummonerPair);
+    assert_eq!(level_5.max_arrows, 0);
+    assert!((level_5.round_duration_seconds - 60.0).abs() < 1e-4);
+    assert!((level_5.pair.seagull_resummon_delay_seconds - 2.0).abs() < 1e-4);
+    assert!((level_5.pair.pair_respawn_interval_seconds - 2.5).abs() < 1e-4);
+
+    let mut game_state = GameState::new(level_5);
+    game_state.load_level_index(4);
+    assert!(game_state.has_arrow_available());
+
+    // Advance past initial spawn delay
+    for _ in 0..10 {
+        game_state.tick(0.05);
+    }
+    assert!(game_state.knight.is_some(), "front knight should spawn");
+    assert!(game_state.praying_knight.is_some(), "praying knight should spawn");
+
+    // Advance until praying knight reaches its fixed kneeling spot and summons seagull
+    for _ in 0..120 {
+        game_state.tick(0.05);
+    }
+    assert!(game_state.praying_knight_kneeling, "praying knight should kneel at fixed spot");
+    let praying = game_state.praying_knight.expect("praying knight should remain alive");
+    assert!(
+        (praying.pos.x - level_5.pair.praying_stop_x).abs() < 0.25,
+        "praying knight should stop near praying_stop_x"
+    );
+    assert!(
+        game_state
+            .seagulls
+            .iter()
+            .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
+        "praying knight should summon an orbiting seagull"
+    );
+}
+
+#[test]
+fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_2s() {
+    let level_5 = LevelConfig::level_5();
+    let mut game_state = GameState::new(level_5);
+    game_state.load_level_index(4);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(14.0, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::Bald,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight = Some(Knight {
+        pos: Vec3::new(level_5.pair.praying_stop_x, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::ShortHair,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight_kneeling = true;
+    game_state.seagulls.push(Seagull {
+        pos: Vec3::new(16.6, 0.0, 3.6),
+        vel: Vec3::new(0.0, 0.0, 0.0),
+        facing_right: false,
+        travel_direction: -1.0,
+        anim_time: 0.0,
+        phase: SeagullPhase::Orbiting,
+    });
+    // Step once to sync orbital position, then fire straight through it
+    game_state.tick(0.05);
+    let bird_pos = game_state.seagulls[0].pos;
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(bird_pos.x - 0.8, 0.0, bird_pos.z),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+
+    assert!(game_state.arrow.is_none(), "arrow should stop on hitting seagull");
+    assert_eq!(game_state.score, 10, "hitting summoned seagull awards +10");
+    assert!(matches!(game_state.seagulls[0].phase, SeagullPhase::Falling));
+    assert!(
+        (game_state.summoned_seagull_respawn_timer - 2.0).abs() < 0.06,
+        "resummon timer should start at 2.0s"
+    );
+
+    // After 1.0s, no new orbiting seagull yet
+    for _ in 0..20 {
+        game_state.tick(0.05);
+    }
+    assert!(
+        !game_state
+            .seagulls
+            .iter()
+            .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
+        "seagull must not respawn before 2.0s"
+    );
+
+    // After another ~1.2s (total ~2.2s), a new orbiting seagull is summoned
+    for _ in 0..24 {
+        game_state.tick(0.05);
+    }
+    assert!(
+        game_state
+            .seagulls
+            .iter()
+            .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
+        "praying knight should summon a new seagull after 2.0s"
+    );
+}
+
+#[test]
+fn level_5_killing_normal_knight_stands_up_praying_knight_and_releases_seagull() {
+    let level_5 = LevelConfig::level_5();
+    let mut game_state = GameState::new(level_5);
+    game_state.load_level_index(4);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(12.0, 0.0, 0.0),
+        helmet_on: false,
+        hair_variant: KnightHairVariant::Bald,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight = Some(Knight {
+        pos: Vec3::new(18.0, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::ShortHair,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight_kneeling = true;
+    game_state.seagulls.push(Seagull {
+        pos: Vec3::new(13.0, 0.0, 4.0),
+        vel: Vec3::new(0.0, 0.0, 0.0),
+        facing_right: false,
+        travel_direction: -1.0,
+        anim_time: 0.0,
+        phase: SeagullPhase::Orbiting,
+    });
+
+    // Kill the unhelmeted front knight
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+
+    assert_eq!(game_state.score, 25);
+    assert!(
+        game_state
+            .seagulls
+            .iter()
+            .all(|bird| !matches!(bird.phase, SeagullPhase::Orbiting)),
+        "orbiting seagull should fly away when normal knight dies"
+    );
+
+    // Wait for front knight vanish to complete; praying knight stands up & becomes active front knight
+    for _ in 0..20 {
+        game_state.tick(0.05);
+    }
+    assert!(!game_state.praying_knight_kneeling, "praying knight must stand up");
+    assert!(game_state.praying_knight.is_none(), "former praying knight should be promoted to front knight");
+    let promoted = game_state.knight.expect("promoted knight should be advancing");
+    assert_eq!(promoted.hair_variant, KnightHairVariant::ShortHair);
+    assert!(promoted.pos.x < 18.0, "promoted knight should walk left toward archer");
+}
+
+#[test]
+fn level_5_killing_praying_knight_stops_summoning_and_releases_seagull() {
+    let level_5 = LevelConfig::level_5();
+    let mut game_state = GameState::new(level_5);
+    game_state.load_level_index(4);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(10.0, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::Bald,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight = Some(Knight {
+        pos: Vec3::new(18.0, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::ShortHair,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight_kneeling = true;
+    game_state.seagulls.push(Seagull {
+        pos: Vec3::new(11.0, 0.0, 4.0),
+        vel: Vec3::new(0.0, 0.0, 0.0),
+        facing_right: false,
+        travel_direction: -1.0,
+        anim_time: 0.0,
+        phase: SeagullPhase::Orbiting,
+    });
+
+    // Kneeling headshot #1 pops helmet (uses lower kneeling head hitbox)
+    let kneeling_head_z = (level_5.pair.praying_shield_top_z + level_5.pair.praying_head_top_z) * 0.5;
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(17.0, 0.0, kneeling_head_z),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert!(!game_state.praying_knight.unwrap().helmet_on);
+    assert_eq!(game_state.score, 10);
+
+    // Kneeling headshot #2 kills praying knight & releases active seagull
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(17.0, 0.0, kneeling_head_z),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert_eq!(game_state.score, 35);
+    assert!(
+        game_state
+            .seagulls
+            .iter()
+            .all(|bird| !matches!(bird.phase, SeagullPhase::Orbiting)),
+        "orbiting seagull should fly away when praying knight dies"
+    );
+
+    // Even after 3s, no new seagull should be summoned
+    for _ in 0..60 {
+        game_state.tick(0.05);
+    }
+    assert!(game_state.praying_knight.is_none());
+    assert!(
+        !game_state
+            .seagulls
+            .iter()
+            .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting))
+    );
+}
+
+#[test]
+fn level_5_pair_respawns_after_2_5s_and_renders_praying_sprite() {
+    let level_5 = LevelConfig::level_5();
+    let mut game_state = GameState::new(level_5);
+    game_state.load_level_index(4);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(12.0, 0.0, 0.0),
+        helmet_on: false,
+        hair_variant: KnightHairVariant::Bald,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight = Some(Knight {
+        pos: Vec3::new(18.0, 0.0, 0.0),
+        helmet_on: false,
+        hair_variant: KnightHairVariant::ShortHair,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.praying_knight_kneeling = true;
+
+    let mut frame_output = String::new();
+    render_frame(&game_state, &mut frame_output);
+    assert!(frame_output.contains("156;94;48"), "praying short-hair knight should render warm hair");
+
+    // Kill praying knight first
+    let kneeling_head_z = (level_5.pair.praying_shield_top_z + level_5.pair.praying_head_top_z) * 0.5;
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(17.0, 0.0, kneeling_head_z),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+
+    // Kill front knight -> pair cleared, respawn timer set to 2.5s
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert!(
+        (game_state.knight_spawn_timer - 2.5).abs() < 0.06,
+        "pair respawn timer should default to 2.5s"
+    );
+
+    // Finish vanish and wait 2.5s for next pair
+    for _ in 0..72 {
+        game_state.tick(0.05);
+    }
+    assert!(game_state.knight.is_some(), "next front knight should spawn after 2.5s");
+    assert!(game_state.praying_knight.is_some(), "next praying knight should spawn after 2.5s");
+}
+

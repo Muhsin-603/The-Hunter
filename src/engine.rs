@@ -68,6 +68,7 @@ pub enum SeagullPhase {
     Perched { pole_index: usize, timer: f32 },
     TakingOff { pole_index: usize, timer: f32 },
     FlyingAway,
+    Orbiting,
     Falling,
     Vanishing { fade_progress: f32 },
 }
@@ -186,6 +187,10 @@ pub struct GameState {
     pub seagull_spawn_timer: f32,
     pub seagull_spawn_count: u32,
     pub knight: Option<Knight>,
+    pub praying_knight: Option<Knight>,
+    pub praying_knight_kneeling: bool,
+    pub summoned_seagull_respawn_timer: f32,
+    pub summoned_seagull_angle: f32,
     pub knight_spawn_timer: f32,
     pub knight_spawn_count: u32,
     pub falling_helmet: Option<FallingHelmet>,
@@ -208,7 +213,10 @@ impl GameState {
         } else {
             (Vec::new(), 0.0)
         };
-        let knight_spawn_timer = if config.mode == LevelMode::KnightSiege {
+        let knight_spawn_timer = if matches!(
+            config.mode,
+            LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+        ) {
             config.knight.first_spawn_delay_seconds
         } else {
             0.0
@@ -232,6 +240,10 @@ impl GameState {
             seagull_spawn_timer,
             seagull_spawn_count: 0,
             knight: None,
+            praying_knight: None,
+            praying_knight_kneeling: false,
+            summoned_seagull_respawn_timer: 0.0,
+            summoned_seagull_angle: 0.0,
             knight_spawn_timer,
             knight_spawn_count: 0,
             falling_helmet: None,
@@ -355,9 +367,10 @@ impl GameState {
         let origin_column = self.config.grid.width as f32 * 0.16;
         let origin_row = self.config.grid.height as f32 * 0.56;
 
-        if self.config.mode == LevelMode::SeagullPoles
-            || self.config.mode == LevelMode::KnightSiege
-        {
+        if matches!(
+            self.config.mode,
+            LevelMode::SeagullPoles | LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+        ) {
             let aim_downrange_x =
                 ((cursor_column as f32 - origin_column) / (5.0 * projection_scale)).max(0.5);
             let aim_height_z =
@@ -391,7 +404,10 @@ impl GameState {
     }
 
     pub fn has_arrow_available(&self) -> bool {
-        self.config.mode == LevelMode::KnightSiege || self.arrows_left > 0
+        matches!(
+            self.config.mode,
+            LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+        ) || self.arrows_left > 0
     }
 
     pub fn start_charge(&mut self) {
@@ -418,7 +434,10 @@ impl GameState {
         {
             self.charging = false;
             self.recoil_timer = 0.28;
-            if self.config.mode != LevelMode::KnightSiege {
+            if !matches!(
+                self.config.mode,
+                LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+            ) {
                 self.arrows_left -= 1;
             }
             self.arrow_bouncing = false;
@@ -456,6 +475,8 @@ impl GameState {
                 self.update_seagulls(delta_seconds);
             } else if self.config.mode == LevelMode::KnightSiege {
                 self.update_knight_siege(delta_seconds);
+            } else if self.config.mode == LevelMode::KnightSummonerPair {
+                self.update_knight_summoner_pair(delta_seconds);
             }
         }
         if self.charging {
@@ -592,6 +613,101 @@ impl GameState {
                 return;
             }
 
+            if self.config.mode == LevelMode::KnightSummonerPair {
+                if !self.arrow_bouncing {
+                    // 1. Check circling protective seagull first
+                    let mut hit_seagull = false;
+                    for seagull in &mut self.seagulls {
+                        if matches!(seagull.phase, SeagullPhase::Orbiting)
+                            && score_seagull_hit(previous_position, active_arrow.pos, seagull)
+                                .is_some()
+                        {
+                            seagull.phase = SeagullPhase::Falling;
+                            seagull.vel = Vec3::new(1.2, 0.0, -1.5);
+                            hit_seagull = true;
+                            break;
+                        }
+                    }
+                    if hit_seagull {
+                        self.score += 10;
+                        self.last_hit = Some(10);
+                        self.summoned_seagull_respawn_timer =
+                            self.config.pair.seagull_resummon_delay_seconds;
+                        self.arrow = None;
+                        return;
+                    }
+
+                    // 2. Check front normal knight
+                    if let Some(mut front_knight) = self.knight {
+                        let knight_config = self.config.knight;
+                        if let Some(hit_zone) = score_knight_hit(
+                            previous_position,
+                            active_arrow.pos,
+                            &front_knight,
+                            &knight_config,
+                        ) {
+                            let (arrow_consumed, killed) = self.apply_knight_arrow_hit(
+                                &mut front_knight,
+                                hit_zone,
+                                &mut active_arrow,
+                                knight_config.head_top_z - 1.0,
+                            );
+                            self.knight = Some(front_knight);
+                            if killed {
+                                self.release_orbiting_seagulls();
+                                self.schedule_pair_respawn_if_cleared();
+                            }
+                            if arrow_consumed {
+                                self.arrow = None;
+                                return;
+                            }
+                        }
+                    }
+
+                    // 3. Check praying knight (lower kneeling hitboxes while kneeling)
+                    if !self.arrow_bouncing {
+                        if let Some(mut summoner) = self.praying_knight {
+                            let summoner_config = self.praying_knight_hit_config();
+                            if let Some(hit_zone) = score_knight_hit(
+                                previous_position,
+                                active_arrow.pos,
+                                &summoner,
+                                &summoner_config,
+                            ) {
+                                let (arrow_consumed, killed) = self.apply_knight_arrow_hit(
+                                    &mut summoner,
+                                    hit_zone,
+                                    &mut active_arrow,
+                                    summoner_config.head_top_z - 0.8,
+                                );
+                                self.praying_knight = Some(summoner);
+                                if killed {
+                                    self.release_orbiting_seagulls();
+                                    self.schedule_pair_respawn_if_cleared();
+                                }
+                                if arrow_consumed {
+                                    self.arrow = None;
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+                if active_arrow.pos.z <= 0.0
+                    || active_arrow.pos.x > 24.0
+                    || active_arrow.pos.x < -3.0
+                {
+                    if !self.arrow_bouncing {
+                        self.last_hit = Some(0);
+                    }
+                    self.arrow_bouncing = false;
+                    self.arrow = None;
+                } else {
+                    self.arrow = Some(active_arrow);
+                }
+                return;
+            }
+
             let mut active_target = self.config.target;
             active_target.pos = self.current_target_pos();
             if let Some((hit_points, hit_position)) =
@@ -682,6 +798,57 @@ impl GameState {
                         );
                     }
                 }
+            } else if self.config.mode == LevelMode::KnightSummonerPair {
+                for seagull in &self.seagulls {
+                    if matches!(seagull.phase, SeagullPhase::Orbiting)
+                        && score_seagull_hit(previous_position, simulated_arrow.pos, seagull)
+                            .is_some()
+                    {
+                        arc_points.push(simulated_arrow.pos);
+                        return (arc_points, Some((10, simulated_arrow.pos)), None);
+                    }
+                }
+                if let Some(knight) = &self.knight {
+                    if let Some(hit_zone) = score_knight_hit(
+                        previous_position,
+                        simulated_arrow.pos,
+                        knight,
+                        &self.config.knight,
+                    ) {
+                        let preview_points = match hit_zone {
+                            KnightHitZone::Head if knight.helmet_on => 10,
+                            KnightHitZone::Head => 25,
+                            KnightHitZone::Shield | KnightHitZone::Foot => 0,
+                        };
+                        arc_points.push(simulated_arrow.pos);
+                        return (
+                            arc_points,
+                            Some((preview_points, simulated_arrow.pos)),
+                            None,
+                        );
+                    }
+                }
+                if let Some(summoner) = &self.praying_knight {
+                    let summoner_config = self.praying_knight_hit_config();
+                    if let Some(hit_zone) = score_knight_hit(
+                        previous_position,
+                        simulated_arrow.pos,
+                        summoner,
+                        &summoner_config,
+                    ) {
+                        let preview_points = match hit_zone {
+                            KnightHitZone::Head if summoner.helmet_on => 10,
+                            KnightHitZone::Head => 25,
+                            KnightHitZone::Shield | KnightHitZone::Foot => 0,
+                        };
+                        arc_points.push(simulated_arrow.pos);
+                        return (
+                            arc_points,
+                            Some((preview_points, simulated_arrow.pos)),
+                            None,
+                        );
+                    }
+                }
             } else if let Some((hit_points, hit_position)) = score_target_hit_pos(
                 previous_position,
                 simulated_arrow.pos,
@@ -696,10 +863,11 @@ impl GameState {
                 arc_points.push(ground_landing_position);
                 return (arc_points, None, Some(ground_landing_position));
             }
-            let max_preview_x = if self.config.mode == LevelMode::SeagullPoles
-                || self.config.mode == LevelMode::KnightSiege
-            {
-                22.0
+            let max_preview_x = if matches!(
+                self.config.mode,
+                LevelMode::SeagullPoles | LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+            ) {
+                24.0
             } else {
                 active_target.pos.x + 2.0
             };
@@ -899,6 +1067,7 @@ impl GameState {
                             remove_current = true;
                         }
                     }
+                    SeagullPhase::Orbiting => {}
                     SeagullPhase::Falling => {
                         seagull.vel.z -= self.config.gravity * delta_seconds;
                         seagull.pos.x += seagull.vel.x * delta_seconds;
@@ -1070,6 +1239,385 @@ impl GameState {
                 self.knight = Some(knight);
             }
         }
+
+        if trigger_archer_death {
+            self.archer_dead = true;
+            self.archer_fade_progress = 0.0;
+            self.charging = false;
+            self.power = 0.0;
+        }
+    }
+
+    pub fn praying_knight_hit_config(&self) -> KnightConfig {
+        let mut config = self.config.knight;
+        if self.praying_knight_kneeling {
+            config.hit_half_width_x = self.config.pair.praying_hit_half_width_x;
+            config.foot_top_z = self.config.pair.praying_foot_top_z;
+            config.shield_top_z = self.config.pair.praying_shield_top_z;
+            config.head_top_z = self.config.pair.praying_head_top_z;
+        }
+        config
+    }
+
+    /// Applies an arrow hit to a knight, returning `(arrow_consumed, knight_killed)`.
+    fn apply_knight_arrow_hit(
+        &mut self,
+        knight: &mut Knight,
+        hit_zone: KnightHitZone,
+        active_arrow: &mut Arrow,
+        helmet_pop_height_z: f32,
+    ) -> (bool, bool) {
+        knight.phase = KnightPhase::Staggered {
+            timer: self.config.knight.stagger_duration_seconds,
+        };
+        match hit_zone {
+            KnightHitZone::Head => {
+                if knight.helmet_on {
+                    knight.helmet_on = false;
+                    self.falling_helmet = Some(FallingHelmet {
+                        pos: Vec3::new(knight.pos.x, 0.0, helmet_pop_height_z),
+                        vel: Vec3::new(1.6, 0.0, 3.8),
+                        fade_progress: 0.0,
+                    });
+                    self.score += 10;
+                    self.last_hit = Some(10);
+                    (true, false)
+                } else {
+                    knight.phase = KnightPhase::Vanishing { fade_progress: 0.0 };
+                    self.score += 25;
+                    self.last_hit = Some(25);
+                    (true, true)
+                }
+            }
+            KnightHitZone::Shield => {
+                knight.guard_active = true;
+                knight.guard_timer = 0.6;
+                self.last_hit = Some(0);
+                self.arrow_bouncing = true;
+                active_arrow.vel.x = -active_arrow.vel.x.abs() * 0.35;
+                active_arrow.vel.z = 1.6;
+                (false, false)
+            }
+            KnightHitZone::Foot => {
+                self.last_hit = Some(0);
+                self.arrow_bouncing = true;
+                active_arrow.vel.x = -active_arrow.vel.x.abs() * 0.35;
+                active_arrow.vel.z = 2.8;
+                (false, false)
+            }
+        }
+    }
+
+    fn release_orbiting_seagulls(&mut self) {
+        for seagull in &mut self.seagulls {
+            if matches!(seagull.phase, SeagullPhase::Orbiting) {
+                seagull.phase = SeagullPhase::FlyingAway;
+                seagull.travel_direction = 1.0;
+                seagull.facing_right = true;
+                seagull.vel = Vec3::new(SEAGULL_FLIGHT_SPEED, 0.0, 1.4);
+            }
+        }
+    }
+
+    fn is_knight_alive(knight: &Option<Knight>) -> bool {
+        matches!(knight, Some(unit) if !matches!(unit.phase, KnightPhase::Vanishing { .. }))
+    }
+
+    fn schedule_pair_respawn_if_cleared(&mut self) {
+        if !Self::is_knight_alive(&self.knight) && !Self::is_knight_alive(&self.praying_knight) {
+            self.knight_spawn_timer = self.config.pair.pair_respawn_interval_seconds;
+        }
+    }
+
+    fn update_summoned_seagulls(&mut self, delta_seconds: f32) {
+        let should_summon = Self::is_knight_alive(&self.praying_knight)
+            && self.praying_knight_kneeling
+            && Self::is_knight_alive(&self.knight);
+        let has_orbiting = self
+            .seagulls
+            .iter()
+            .any(|seagull| matches!(seagull.phase, SeagullPhase::Orbiting));
+
+        if should_summon && !has_orbiting {
+            self.summoned_seagull_respawn_timer -= delta_seconds;
+            if self.summoned_seagull_respawn_timer <= 0.0 {
+                let orbit_center_x = self
+                    .knight
+                    .as_ref()
+                    .map(|front| front.pos.x)
+                    .unwrap_or(self.config.pair.praying_stop_x);
+                let angle = self.summoned_seagull_angle;
+                let spawn_x =
+                    orbit_center_x + angle.cos() * self.config.pair.seagull_orbit_radius_x;
+                let spawn_z = (self.config.pair.seagull_orbit_center_z
+                    + angle.sin() * self.config.pair.seagull_orbit_radius_z)
+                    .max(1.2);
+                self.seagulls.push(Seagull {
+                    pos: Vec3::new(spawn_x, 0.0, spawn_z),
+                    vel: Vec3::new(0.0, 0.0, 0.0),
+                    facing_right: angle.sin() <= 0.0,
+                    travel_direction: -1.0,
+                    anim_time: 0.0,
+                    phase: SeagullPhase::Orbiting,
+                });
+            }
+        }
+
+        let orbit_center_x = self
+            .knight
+            .as_ref()
+            .map(|front| front.pos.x)
+            .or_else(|| self.praying_knight.as_ref().map(|back| back.pos.x))
+            .unwrap_or(self.config.pair.praying_stop_x);
+        self.summoned_seagull_angle +=
+            self.config.pair.seagull_orbit_angular_speed * delta_seconds;
+
+        let mut index = 0;
+        while index < self.seagulls.len() {
+            let mut remove_current = false;
+            {
+                let seagull = &mut self.seagulls[index];
+                seagull.anim_time += delta_seconds;
+                match seagull.phase {
+                    SeagullPhase::Orbiting => {
+                        let prev_x = seagull.pos.x;
+                        let angle = self.summoned_seagull_angle;
+                        seagull.pos.x = orbit_center_x
+                            + angle.cos() * self.config.pair.seagull_orbit_radius_x;
+                        seagull.pos.z = (self.config.pair.seagull_orbit_center_z
+                            + angle.sin() * self.config.pair.seagull_orbit_radius_z)
+                            .max(1.2);
+                        seagull.facing_right = seagull.pos.x >= prev_x;
+                    }
+                    SeagullPhase::FlyingAway => {
+                        seagull.facing_right = seagull.travel_direction > 0.0;
+                        seagull.pos.x += seagull.vel.x * delta_seconds;
+                        seagull.pos.z += seagull.vel.z * delta_seconds;
+                        if seagull.pos.x > 24.0 || seagull.pos.x < -4.0 || seagull.pos.z > 12.0 {
+                            remove_current = true;
+                        }
+                    }
+                    SeagullPhase::Falling => {
+                        seagull.vel.z -= self.config.gravity * delta_seconds;
+                        seagull.pos.x += seagull.vel.x * delta_seconds;
+                        seagull.pos.z += seagull.vel.z * delta_seconds;
+                        if seagull.pos.z <= 0.0 {
+                            seagull.pos.z = 0.0;
+                            seagull.vel = Vec3::new(0.0, 0.0, 0.0);
+                            seagull.phase = SeagullPhase::Vanishing { fade_progress: 0.0 };
+                        }
+                    }
+                    SeagullPhase::Vanishing { fade_progress } => {
+                        let next_fade =
+                            fade_progress + delta_seconds / SEAGULL_VANISH_DURATION_SECONDS;
+                        if next_fade >= 1.0 {
+                            remove_current = true;
+                        } else {
+                            seagull.phase = SeagullPhase::Vanishing {
+                                fade_progress: next_fade,
+                            };
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if remove_current {
+                self.seagulls.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+    }
+
+    fn update_knight_summoner_pair(&mut self, delta_seconds: f32) {
+        if let Some(mut helmet) = self.falling_helmet {
+            if helmet.pos.z > 0.0 || helmet.vel.z > 0.0 {
+                helmet.vel.z -= self.config.gravity * delta_seconds;
+                helmet.pos.x += helmet.vel.x * delta_seconds;
+                helmet.pos.z += helmet.vel.z * delta_seconds;
+                if helmet.pos.z <= 0.0 {
+                    helmet.pos.z = 0.0;
+                    helmet.vel = Vec3::new(0.0, 0.0, 0.0);
+                }
+                self.falling_helmet = Some(helmet);
+            } else {
+                helmet.fade_progress += delta_seconds / 1.2;
+                if helmet.fade_progress >= 1.0 {
+                    self.falling_helmet = None;
+                } else {
+                    self.falling_helmet = Some(helmet);
+                }
+            }
+        }
+
+        if self.archer_dead {
+            let fade_duration = self.config.knight.archer_death_fade_seconds.max(0.05);
+            self.archer_fade_progress =
+                (self.archer_fade_progress + delta_seconds / fade_duration).min(1.0);
+            if self.archer_fade_progress >= 1.0 {
+                self.round_over = true;
+                self.menu_index = 0;
+                self.charging = false;
+                self.power = 0.0;
+            }
+            return;
+        }
+
+        // Spawn next pair when neither knight is active (waiting pair_respawn_interval_seconds)
+        if !Self::is_knight_alive(&self.knight) && !Self::is_knight_alive(&self.praying_knight) {
+            self.knight_spawn_timer -= delta_seconds;
+            if self.knight_spawn_timer <= 0.0 {
+                let front_hair = self.next_knight_hair_variant();
+                self.knight_spawn_count = self.knight_spawn_count.wrapping_add(1);
+                let back_hair = self.next_knight_hair_variant();
+                self.knight_spawn_count = self.knight_spawn_count.wrapping_add(1);
+                self.knight = Some(Knight {
+                    pos: Vec3::new(self.config.knight.spawn_x, 0.0, 0.0),
+                    helmet_on: true,
+                    hair_variant: front_hair,
+                    guard_active: false,
+                    guard_timer: 0.0,
+                    anim_time: 0.0,
+                    phase: KnightPhase::Walking,
+                });
+                self.praying_knight = Some(Knight {
+                    pos: Vec3::new(
+                        self.config.knight.spawn_x + self.config.pair.praying_spawn_offset_x,
+                        0.0,
+                        0.0,
+                    ),
+                    helmet_on: true,
+                    hair_variant: back_hair,
+                    guard_active: false,
+                    guard_timer: 0.0,
+                    anim_time: 0.0,
+                    phase: KnightPhase::Walking,
+                });
+                self.praying_knight_kneeling = false;
+                self.summoned_seagull_respawn_timer = 0.0;
+            }
+        }
+
+        let arrow_in_flight = self.arrow.is_some() && !self.arrow_bouncing;
+        let mut remove_front = false;
+        let mut remove_praying = false;
+        let mut trigger_archer_death = false;
+
+        if let Some(mut front) = self.knight {
+            front.anim_time += delta_seconds;
+            if front.guard_timer > 0.0 {
+                front.guard_timer = (front.guard_timer - delta_seconds).max(0.0);
+            }
+            front.guard_active = arrow_in_flight || front.guard_timer > 0.0;
+            match front.phase {
+                KnightPhase::Walking => {
+                    front.pos.x -= self.config.knight.walk_speed * delta_seconds;
+                    if front.pos.x <= self.config.knight.strike_distance_x {
+                        front.pos.x = self.config.knight.strike_distance_x;
+                        front.phase = KnightPhase::Striking {
+                            timer: self.config.knight.strike_duration_seconds,
+                        };
+                    }
+                }
+                KnightPhase::Staggered { timer } => {
+                    let next_timer = timer - delta_seconds;
+                    if next_timer <= 0.0 {
+                        front.phase = if front.pos.x <= self.config.knight.strike_distance_x {
+                            KnightPhase::Striking {
+                                timer: self.config.knight.strike_duration_seconds,
+                            }
+                        } else {
+                            KnightPhase::Walking
+                        };
+                    } else {
+                        front.phase = KnightPhase::Staggered { timer: next_timer };
+                    }
+                }
+                KnightPhase::Striking { timer } => {
+                    let next_timer = timer - delta_seconds;
+                    if next_timer <= 0.0 {
+                        trigger_archer_death = true;
+                        front.phase = KnightPhase::Striking { timer: 0.0 };
+                    } else {
+                        front.phase = KnightPhase::Striking { timer: next_timer };
+                    }
+                }
+                KnightPhase::Vanishing { fade_progress } => {
+                    let vanish_duration = self.config.knight.vanish_duration_seconds.max(0.05);
+                    let next_fade = fade_progress + delta_seconds / vanish_duration;
+                    if next_fade >= 1.0 {
+                        remove_front = true;
+                    } else {
+                        front.phase = KnightPhase::Vanishing {
+                            fade_progress: next_fade,
+                        };
+                    }
+                }
+            }
+            self.knight = if remove_front { None } else { Some(front) };
+        }
+
+        if let Some(mut summoner) = self.praying_knight {
+            summoner.anim_time += delta_seconds;
+            if summoner.guard_timer > 0.0 {
+                summoner.guard_timer = (summoner.guard_timer - delta_seconds).max(0.0);
+            }
+            summoner.guard_active = arrow_in_flight || summoner.guard_timer > 0.0;
+            match summoner.phase {
+                KnightPhase::Walking => {
+                    if !self.praying_knight_kneeling {
+                        summoner.pos.x -= self.config.knight.walk_speed * delta_seconds;
+                        if summoner.pos.x <= self.config.pair.praying_stop_x {
+                            summoner.pos.x = self.config.pair.praying_stop_x;
+                            self.praying_knight_kneeling = true;
+                            self.summoned_seagull_respawn_timer = 0.0;
+                        }
+                    }
+                }
+                KnightPhase::Staggered { timer } => {
+                    let next_timer = timer - delta_seconds;
+                    if next_timer <= 0.0 {
+                        summoner.phase = KnightPhase::Walking;
+                    } else {
+                        summoner.phase = KnightPhase::Staggered { timer: next_timer };
+                    }
+                }
+                KnightPhase::Striking { timer } => {
+                    let next_timer = timer - delta_seconds;
+                    if next_timer <= 0.0 {
+                        trigger_archer_death = true;
+                        summoner.phase = KnightPhase::Striking { timer: 0.0 };
+                    } else {
+                        summoner.phase = KnightPhase::Striking { timer: next_timer };
+                    }
+                }
+                KnightPhase::Vanishing { fade_progress } => {
+                    let vanish_duration = self.config.knight.vanish_duration_seconds.max(0.05);
+                    let next_fade = fade_progress + delta_seconds / vanish_duration;
+                    if next_fade >= 1.0 {
+                        remove_praying = true;
+                    } else {
+                        summoner.phase = KnightPhase::Vanishing {
+                            fade_progress: next_fade,
+                        };
+                    }
+                }
+            }
+            self.praying_knight = if remove_praying {
+                None
+            } else {
+                Some(summoner)
+            };
+        }
+
+        // Promote praying knight to front advancing knight if the front knight died
+        if self.knight.is_none() && Self::is_knight_alive(&self.praying_knight) {
+            self.knight = self.praying_knight.take();
+            self.praying_knight_kneeling = false;
+            self.release_orbiting_seagulls();
+        }
+
+        self.update_summoned_seagulls(delta_seconds);
 
         if trigger_archer_death {
             self.archer_dead = true;
