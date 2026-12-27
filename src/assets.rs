@@ -463,40 +463,85 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
         if fade_progress < 0.7 {
             canvas.draw_shadow_ellipse(base_dot_x + 1, base_dot_y + 2, 16, 3);
         }
+        let is_striking = matches!(summoner.phase, KnightPhase::Striking { .. });
         let is_staggered = matches!(summoner.phase, KnightPhase::Staggered { .. });
         let stagger_offset = if is_staggered { 1 } else { 0 };
         let walk_frame_on = !is_staggered && (((summoner.anim_time / 0.28) as u32) % 2 == 1);
-        let sprite = if game_state.praying_knight_kneeling {
-            if summoner.helmet_on {
+        if game_state.praying_knight_kneeling {
+            let pray_sprite = if summoner.helmet_on {
                 &knight_sprites::HB_KNIGHT_HELM_PRAY
             } else {
                 match summoner.hair_variant {
                     KnightHairVariant::Bald => &knight_sprites::HB_KNIGHT_BALD_PRAY,
                     KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_PRAY,
                 }
-            }
-        } else if summoner.helmet_on {
-            if walk_frame_on {
-                &knight_sprites::HB_KNIGHT_HELM_WALK
+            };
+            draw_color_halfblock_sprite_ex(
+                canvas,
+                summoner_col - 14 + stagger_offset,
+                summoner_row - 16,
+                pray_sprite,
+                false,
+                fade_progress,
+            );
+        } else if is_striking {
+            let strike_sprite = if summoner.helmet_on {
+                &knight_sprites::HB_KNIGHT_HELM_STRIKE
             } else {
-                &knight_sprites::HB_KNIGHT_HELM_IDLE
-            }
+                match summoner.hair_variant {
+                    KnightHairVariant::Bald => &knight_sprites::HB_KNIGHT_BALD_STRIKE,
+                    KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_STRIKE,
+                }
+            };
+            draw_color_halfblock_sprite_ex(
+                canvas,
+                summoner_col - 22 + stagger_offset,
+                summoner_row - 16,
+                strike_sprite,
+                false,
+                fade_progress,
+            );
         } else {
-            match (summoner.hair_variant, walk_frame_on) {
-                (KnightHairVariant::Bald, true) => &knight_sprites::HB_KNIGHT_BALD_WALK,
-                (KnightHairVariant::Bald, false) => &knight_sprites::HB_KNIGHT_BALD_IDLE,
-                (KnightHairVariant::ShortHair, true) => &knight_sprites::HB_KNIGHT_HAIR_WALK,
-                (KnightHairVariant::ShortHair, false) => &knight_sprites::HB_KNIGHT_HAIR_IDLE,
-            }
-        };
-        draw_color_halfblock_sprite_ex(
-            canvas,
-            summoner_col - 14 + stagger_offset,
-            summoner_row - 16,
-            sprite,
-            false,
-            fade_progress,
-        );
+            let standing_sprite = if summoner.helmet_on {
+                match (summoner.guard_active, walk_frame_on) {
+                    (true, true) => &knight_sprites::HB_KNIGHT_HELM_GUARD_WALK,
+                    (true, false) => &knight_sprites::HB_KNIGHT_HELM_GUARD_IDLE,
+                    (false, true) => &knight_sprites::HB_KNIGHT_HELM_WALK,
+                    (false, false) => &knight_sprites::HB_KNIGHT_HELM_IDLE,
+                }
+            } else {
+                match (summoner.hair_variant, summoner.guard_active, walk_frame_on) {
+                    (KnightHairVariant::Bald, true, true) => {
+                        &knight_sprites::HB_KNIGHT_BALD_GUARD_WALK
+                    }
+                    (KnightHairVariant::Bald, true, false) => {
+                        &knight_sprites::HB_KNIGHT_BALD_GUARD_IDLE
+                    }
+                    (KnightHairVariant::Bald, false, true) => &knight_sprites::HB_KNIGHT_BALD_WALK,
+                    (KnightHairVariant::Bald, false, false) => &knight_sprites::HB_KNIGHT_BALD_IDLE,
+                    (KnightHairVariant::ShortHair, true, true) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_GUARD_WALK
+                    }
+                    (KnightHairVariant::ShortHair, true, false) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_GUARD_IDLE
+                    }
+                    (KnightHairVariant::ShortHair, false, true) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_WALK
+                    }
+                    (KnightHairVariant::ShortHair, false, false) => {
+                        &knight_sprites::HB_KNIGHT_HAIR_IDLE
+                    }
+                }
+            };
+            draw_color_halfblock_sprite_ex(
+                canvas,
+                summoner_col - 14 + stagger_offset,
+                summoner_row - 16,
+                standing_sprite,
+                false,
+                fade_progress,
+            );
+        }
     }
 
     if let Some(knight) = &game_state.knight {

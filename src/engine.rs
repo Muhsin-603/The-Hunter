@@ -189,6 +189,8 @@ pub struct GameState {
     pub knight: Option<Knight>,
     pub praying_knight: Option<Knight>,
     pub praying_knight_kneeling: bool,
+    pub praying_has_summoned_initial: bool,
+    pub praying_summon_kneel_timer: f32,
     pub summoned_seagull_respawn_timer: f32,
     pub summoned_seagull_angle: f32,
     pub knight_spawn_timer: f32,
@@ -242,6 +244,8 @@ impl GameState {
             knight: None,
             praying_knight: None,
             praying_knight_kneeling: false,
+            praying_has_summoned_initial: false,
+            praying_summon_kneel_timer: 0.0,
             summoned_seagull_respawn_timer: 0.0,
             summoned_seagull_angle: 0.0,
             knight_spawn_timer,
@@ -631,6 +635,7 @@ impl GameState {
                     if hit_seagull {
                         self.score += 10;
                         self.last_hit = Some(10);
+                        self.praying_has_summoned_initial = true;
                         self.summoned_seagull_respawn_timer =
                             self.config.pair.seagull_resummon_delay_seconds;
                         self.arrow = None;
@@ -654,7 +659,7 @@ impl GameState {
                             );
                             self.knight = Some(front_knight);
                             if killed {
-                                self.release_orbiting_seagulls();
+                                // Front knight death does NOT release the seagull; it stays with the praying knight
                                 self.schedule_pair_respawn_if_cleared();
                             }
                             if arrow_consumed {
@@ -1330,9 +1335,8 @@ impl GameState {
     }
 
     fn update_summoned_seagulls(&mut self, delta_seconds: f32) {
-        let should_summon = Self::is_knight_alive(&self.praying_knight)
-            && self.praying_knight_kneeling
-            && Self::is_knight_alive(&self.knight);
+        let should_summon =
+            Self::is_knight_alive(&self.praying_knight) && self.praying_has_summoned_initial;
         let has_orbiting = self
             .seagulls
             .iter()
@@ -1345,6 +1349,7 @@ impl GameState {
                     .knight
                     .as_ref()
                     .map(|front| front.pos.x)
+                    .or_else(|| self.praying_knight.as_ref().map(|back| back.pos.x))
                     .unwrap_or(self.config.pair.praying_stop_x);
                 let angle = self.summoned_seagull_angle;
                 let spawn_x =
@@ -1360,6 +1365,9 @@ impl GameState {
                     anim_time: 0.0,
                     phase: SeagullPhase::Orbiting,
                 });
+                // Briefly kneel to show the summoning pose, then resume advancing/attacking
+                self.praying_knight_kneeling = true;
+                self.praying_summon_kneel_timer = self.config.pair.summon_kneel_duration_seconds;
             }
         }
 
@@ -1494,6 +1502,8 @@ impl GameState {
                     phase: KnightPhase::Walking,
                 });
                 self.praying_knight_kneeling = false;
+                self.praying_has_summoned_initial = false;
+                self.praying_summon_kneel_timer = 0.0;
                 self.summoned_seagull_respawn_timer = 0.0;
             }
         }
@@ -1565,19 +1575,43 @@ impl GameState {
             summoner.guard_active = arrow_in_flight || summoner.guard_timer > 0.0;
             match summoner.phase {
                 KnightPhase::Walking => {
-                    if !self.praying_knight_kneeling {
+                    if !self.praying_has_summoned_initial {
                         summoner.pos.x -= self.config.knight.walk_speed * delta_seconds;
                         if summoner.pos.x <= self.config.pair.praying_stop_x {
                             summoner.pos.x = self.config.pair.praying_stop_x;
+                            self.praying_has_summoned_initial = true;
                             self.praying_knight_kneeling = true;
+                            self.praying_summon_kneel_timer =
+                                self.config.pair.summon_kneel_duration_seconds;
                             self.summoned_seagull_respawn_timer = 0.0;
+                        }
+                    } else if self.praying_knight_kneeling {
+                        self.praying_summon_kneel_timer -= delta_seconds;
+                        if self.praying_summon_kneel_timer <= 0.0 {
+                            self.praying_knight_kneeling = false;
+                            self.praying_summon_kneel_timer = 0.0;
+                        }
+                    } else {
+                        // After summoning, act like a normal advancing knight
+                        summoner.pos.x -= self.config.knight.walk_speed * delta_seconds;
+                        if summoner.pos.x <= self.config.knight.strike_distance_x {
+                            summoner.pos.x = self.config.knight.strike_distance_x;
+                            summoner.phase = KnightPhase::Striking {
+                                timer: self.config.knight.strike_duration_seconds,
+                            };
                         }
                     }
                 }
                 KnightPhase::Staggered { timer } => {
                     let next_timer = timer - delta_seconds;
                     if next_timer <= 0.0 {
-                        summoner.phase = KnightPhase::Walking;
+                        summoner.phase = if summoner.pos.x <= self.config.knight.strike_distance_x {
+                            KnightPhase::Striking {
+                                timer: self.config.knight.strike_duration_seconds,
+                            }
+                        } else {
+                            KnightPhase::Walking
+                        };
                     } else {
                         summoner.phase = KnightPhase::Staggered { timer: next_timer };
                     }
@@ -1608,13 +1642,6 @@ impl GameState {
             } else {
                 Some(summoner)
             };
-        }
-
-        // Promote praying knight to front advancing knight if the front knight died
-        if self.knight.is_none() && Self::is_knight_alive(&self.praying_knight) {
-            self.knight = self.praying_knight.take();
-            self.praying_knight_kneeling = false;
-            self.release_orbiting_seagulls();
         }
 
         self.update_summoned_seagulls(delta_seconds);

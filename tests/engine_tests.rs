@@ -1311,12 +1311,12 @@ fn level_4_unhelmeted_knight_renders_crisp_head_hair_and_dark_eye() {
 }
 
 #[test]
-fn level_5_spawns_pair_and_praying_knight_kneels_and_summons_orbiting_seagull() {
+fn level_5_spawns_pair_and_praying_knight_summons_then_advances() {
     let level_5 = LevelConfig::level_5();
     assert_eq!(level_5.mode, LevelMode::KnightSummonerPair);
     assert_eq!(level_5.max_arrows, 0);
     assert!((level_5.round_duration_seconds - 60.0).abs() < 1e-4);
-    assert!((level_5.pair.seagull_resummon_delay_seconds - 2.0).abs() < 1e-4);
+    assert!((level_5.pair.seagull_resummon_delay_seconds - 5.0).abs() < 1e-4);
     assert!((level_5.pair.pair_respawn_interval_seconds - 2.5).abs() < 1e-4);
 
     let mut game_state = GameState::new(level_5);
@@ -1330,16 +1330,16 @@ fn level_5_spawns_pair_and_praying_knight_kneels_and_summons_orbiting_seagull() 
     assert!(game_state.knight.is_some(), "front knight should spawn");
     assert!(game_state.praying_knight.is_some(), "praying knight should spawn");
 
-    // Advance until praying knight reaches its fixed kneeling spot and summons seagull
+    // Advance until praying knight reaches praying_stop_x, kneels, and summons seagull
+    let mut saw_kneel = false;
     for _ in 0..120 {
         game_state.tick(0.05);
+        if game_state.praying_knight_kneeling {
+            saw_kneel = true;
+            break;
+        }
     }
-    assert!(game_state.praying_knight_kneeling, "praying knight should kneel at fixed spot");
-    let praying = game_state.praying_knight.expect("praying knight should remain alive");
-    assert!(
-        (praying.pos.x - level_5.pair.praying_stop_x).abs() < 0.25,
-        "praying knight should stop near praying_stop_x"
-    );
+    assert!(saw_kneel, "praying knight should kneel to summon");
     assert!(
         game_state
             .seagulls
@@ -1347,10 +1347,31 @@ fn level_5_spawns_pair_and_praying_knight_kneels_and_summons_orbiting_seagull() 
             .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
         "praying knight should summon an orbiting seagull"
     );
+
+    // After the brief summon kneel, praying knight stands up and advances like a normal knight
+    for _ in 0..40 {
+        game_state.tick(0.05);
+    }
+    assert!(
+        !game_state.praying_knight_kneeling,
+        "praying knight should stand up and advance after summoning"
+    );
+    let praying = game_state.praying_knight.expect("praying knight should remain alive");
+    assert!(
+        praying.pos.x < level_5.pair.praying_stop_x,
+        "praying knight should walk left toward the archer like a normal knight"
+    );
+    assert!(
+        game_state
+            .seagulls
+            .iter()
+            .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
+        "seagull should stay orbiting after praying knight stands up"
+    );
 }
 
 #[test]
-fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_2s() {
+fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_5s() {
     let level_5 = LevelConfig::level_5();
     let mut game_state = GameState::new(level_5);
     game_state.load_level_index(4);
@@ -1364,7 +1385,7 @@ fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_2s() {
         phase: KnightPhase::Walking,
     });
     game_state.praying_knight = Some(Knight {
-        pos: Vec3::new(level_5.pair.praying_stop_x, 0.0, 0.0),
+        pos: Vec3::new(16.0, 0.0, 0.0),
         helmet_on: true,
         hair_variant: KnightHairVariant::ShortHair,
         guard_active: false,
@@ -1372,7 +1393,7 @@ fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_2s() {
         anim_time: 0.0,
         phase: KnightPhase::Walking,
     });
-    game_state.praying_knight_kneeling = true;
+    game_state.praying_knight_kneeling = false;
     game_state.seagulls.push(Seagull {
         pos: Vec3::new(16.6, 0.0, 3.6),
         vel: Vec3::new(0.0, 0.0, 0.0),
@@ -1394,12 +1415,12 @@ fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_2s() {
     assert_eq!(game_state.score, 10, "hitting summoned seagull awards +10");
     assert!(matches!(game_state.seagulls[0].phase, SeagullPhase::Falling));
     assert!(
-        (game_state.summoned_seagull_respawn_timer - 2.0).abs() < 0.06,
-        "resummon timer should start at 2.0s"
+        (game_state.summoned_seagull_respawn_timer - 5.0).abs() < 0.06,
+        "resummon timer should start at 5.0s"
     );
 
-    // After 1.0s, no new orbiting seagull yet
-    for _ in 0..20 {
+    // After 4.0s, no new orbiting seagull yet
+    for _ in 0..80 {
         game_state.tick(0.05);
     }
     assert!(
@@ -1407,10 +1428,10 @@ fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_2s() {
             .seagulls
             .iter()
             .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
-        "seagull must not respawn before 2.0s"
+        "seagull must not respawn before 5.0s"
     );
 
-    // After another ~1.2s (total ~2.2s), a new orbiting seagull is summoned
+    // After another ~1.2s (total ~5.2s), praying knight summons a new orbiting seagull
     for _ in 0..24 {
         game_state.tick(0.05);
     }
@@ -1419,12 +1440,12 @@ fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_2s() {
             .seagulls
             .iter()
             .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
-        "praying knight should summon a new seagull after 2.0s"
+        "praying knight should summon a new seagull after 5.0s"
     );
 }
 
 #[test]
-fn level_5_killing_normal_knight_stands_up_praying_knight_and_releases_seagull() {
+fn level_5_killing_normal_knight_keeps_seagull_orbiting_and_praying_knight_attacks() {
     let level_5 = LevelConfig::level_5();
     let mut game_state = GameState::new(level_5);
     game_state.load_level_index(4);
@@ -1438,7 +1459,7 @@ fn level_5_killing_normal_knight_stands_up_praying_knight_and_releases_seagull()
         phase: KnightPhase::Walking,
     });
     game_state.praying_knight = Some(Knight {
-        pos: Vec3::new(18.0, 0.0, 0.0),
+        pos: Vec3::new(17.0, 0.0, 0.0),
         helmet_on: true,
         hair_variant: KnightHairVariant::ShortHair,
         guard_active: false,
@@ -1446,7 +1467,8 @@ fn level_5_killing_normal_knight_stands_up_praying_knight_and_releases_seagull()
         anim_time: 0.0,
         phase: KnightPhase::Walking,
     });
-    game_state.praying_knight_kneeling = true;
+    game_state.praying_knight_kneeling = false;
+    game_state.praying_has_summoned_initial = true;
     game_state.seagulls.push(Seagull {
         pos: Vec3::new(13.0, 0.0, 4.0),
         vel: Vec3::new(0.0, 0.0, 0.0),
@@ -1468,19 +1490,27 @@ fn level_5_killing_normal_knight_stands_up_praying_knight_and_releases_seagull()
         game_state
             .seagulls
             .iter()
-            .all(|bird| !matches!(bird.phase, SeagullPhase::Orbiting)),
-        "orbiting seagull should fly away when normal knight dies"
+            .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
+        "orbiting seagull must stay when only the front normal knight dies"
     );
 
-    // Wait for front knight vanish to complete; praying knight stands up & becomes active front knight
+    // Wait for front knight vanish to complete; praying knight keeps advancing with seagull still orbiting
     for _ in 0..20 {
         game_state.tick(0.05);
     }
-    assert!(!game_state.praying_knight_kneeling, "praying knight must stand up");
-    assert!(game_state.praying_knight.is_none(), "former praying knight should be promoted to front knight");
-    let promoted = game_state.knight.expect("promoted knight should be advancing");
-    assert_eq!(promoted.hair_variant, KnightHairVariant::ShortHair);
-    assert!(promoted.pos.x < 18.0, "promoted knight should walk left toward archer");
+    assert!(game_state.knight.is_none());
+    let praying = game_state
+        .praying_knight
+        .expect("praying knight stays in its summoner slot while attacking");
+    assert_eq!(praying.hair_variant, KnightHairVariant::ShortHair);
+    assert!(praying.pos.x < 17.0, "praying knight should keep walking left to attack");
+    assert!(
+        game_state
+            .seagulls
+            .iter()
+            .any(|bird| matches!(bird.phase, SeagullPhase::Orbiting)),
+        "orbiting seagull must stay around praying knight until praying knight dies"
+    );
 }
 
 #[test]

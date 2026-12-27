@@ -52,8 +52,8 @@ Pure simulation and projection. Zero `std::io`, zero `crossterm`. Uses angled 3/
 
 ## Level 5 Knight Summoner Pair
 - `SeagullPhase::Orbiting` circles the front knight (or praying knight fallback) in `(x, z)` at `y = 0.0` using `KnightPairConfig`.
-- `GameState` adds `praying_knight`, `praying_knight_kneeling`, `summoned_seagull_respawn_timer`, `summoned_seagull_angle`.
-- Pair spawns with normal knight at `spawn_x` (`23.5`) and praying knight at `spawn_x + praying_spawn_offset_x` (`25.7`). Praying knight stops at `praying_stop_x` (`18.0`), kneels (`praying_knight_kneeling = true`), and summons an `Orbiting` seagull.
-- Arrow hit order & preview: `Orbiting` seagull (`+10`, stops arrow, `2.0s` resummon timer) -> front knight -> praying knight (lower kneeling hitboxes via `praying_knight_hit_config()`).
-- Normal knight death promotes praying knight to front advancing knight (`praying_knight_kneeling = false`) and releases orbiting seagull (`FlyingAway`). Praying knight death stops summoning and releases orbiting seagull. Pair respawns `2.5s` after both knights are cleared.
+- `GameState` adds `praying_knight`, `praying_knight_kneeling`, `praying_has_summoned_initial`, `praying_summon_kneel_timer`, `summoned_seagull_respawn_timer`, `summoned_seagull_angle`.
+- Pair spawns with normal knight at `spawn_x` (`23.5`) and praying knight at `spawn_x + praying_spawn_offset_x` (`25.7`). Praying knight walks to `praying_stop_x` (`18.0`), briefly kneels (`1.0s`) to summon an `Orbiting` seagull, then stands up and advances/attacks like a normal knight.
+- Arrow hit order & preview: `Orbiting` seagull (`+10`, stops arrow, `5.0s` resummon timer) -> front knight -> praying knight (lower kneeling hitboxes via `praying_knight_hit_config()` while kneeling, full standing bounds otherwise).
+- When the orbiting seagull dies, the praying knight waits `5.0s` then briefly kneels and resummons another seagull (even while advancing or if the front knight died). Front knight death does NOT release the seagull; **only** praying knight death stops summoning and releases the orbiting seagull (`FlyingAway`). Pair respawns `2.5s` after both knights are cleared.
 
