@@ -3,7 +3,7 @@
 # The Hunter
 
 <!-- EDIT: Keep only the badges you want -->
-[![Deploy Web PWA to GitHub Pages](https://img.shields.io/github/actions/workflow/status/Muhsin-603/The-Hunter-/deploy-pages.yml?branch=main&label=pages&style=flat-square)](https://github.com/Muhsin-603/The-Hunter-/actions)
+[![Deploy Web PWA to GitHub Pages](https://img.shields.io/github/actions/workflow/status/Muhsin-603/The-Hunter/deploy-pages.yml?branch=main&label=pages&style=flat-square)](https://github.com/Muhsin-603/The-Hunter/actions)
 [![Rust](https://img.shields.io/badge/Rust-2021-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-PWA-654FF0?style=flat-square&logo=webassembly&logoColor=white)](https://webassembly.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE.md)
@@ -12,12 +12,12 @@
   <!-- EDIT: Replace with your own short tagline -->
   A 2.5D angled 3/4 isometric archery game built in pure Rust for Web/Android PWA and Windows terminal.
   <br />
-  <a href="https://muhsin-603.github.io/The-Hunter-/"><strong>Play Live Demo »</strong></a>
+  <a href="https://muhsin-603.github.io/The-Hunter/"><strong>Play Live Demo »</strong></a>
   <br />
   <br />
-  <a href="https://github.com/Muhsin-603/The-Hunter-/issues/new?labels=bug">Report Bug</a>
+  <a href="https://github.com/Muhsin-603/The-Hunter/issues/new?labels=bug">Report Bug</a>
   ·
-  <a href="https://github.com/Muhsin-603/The-Hunter-/issues/new?labels=enhancement">Request Feature</a>
+  <a href="https://github.com/Muhsin-603/The-Hunter/issues/new?labels=enhancement">Request Feature</a>
 </p>
 
 </div>
@@ -57,20 +57,27 @@
 ### Features
 
 - 2.5D isometric range (`120x30` grid) with mixed ASCII + Braille shading
-- Selective-color player (`p-draw-0..3`), standing target, and floating target sprites over a grayscale world
-- 4-stage bow draw/release animation with comic micro-shake and hold-stamina drain
-- Rotating arrows that flex with power/speed and stick into moving or static targets
-- Combined sun-clock `15s` round timer at top center with shrinking dial and sweeping hand
+- Selective-color player (`p-draw-0..3`), standing/floating targets, poles, bidirectional seagulls, and armored knights (including unhelmeted bald/short-hair heads & kneel-pray frames) over a grayscale world
+- 4-stage bow draw/release animation with comic micro-shake and hold-stamina drain (`3.0s` max hold)
+- Rotating arrows that flex with power/speed, stick into targets, or bounce off knight shields and boots
+- Combined sun-clock round timer at top center with shrinking dial and sweeping hand
 - White-gradient rectangular `PWR` and `HLD` HUD bars at top right
 - Shifting wind (sine wave and gust patterns, configurable per level)
-- Concentric ring scoring (`10 / 5 / 2` points) with limited arrows (`5` default)
-- Data-driven level configs in `src/levels.rs` (**Level 1** static target, **Level 2** constant-speed floating patrol target)
-- Live 3D ballistic arc preview with ground shadow and `[+]` target-lock marker
+- **5 data-driven levels** in `src/levels.rs` (Target Range, Floating Target, Seagull Poles, Knight Siege, Knight Summoner Pair)
+- Live 3D ballistic arc preview with ground shadow and `[+]` target-lock marker (overlay dots in Levels 3–5 so sprites never hide the arc)
 - Unified Start, Level Select, Settings, Pause, and Round Over menus (with conditional `Next Level`) across `.exe` and web
 - Offline-capable Landscape PWA (network-first service worker) with movable/resizable phone joystick
 - Minimal dependencies (`crossterm` on desktop only; zero extra crates on WASM)
 
-<!-- EDIT: Add or remove feature items as you add levels -->
+### Levels
+
+| Level | Mode | Arrows | Timer | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| **Level 1** | Target Range | `5` | `15s` | Static target with concentric ring scoring (`10 / 5 / 2`) and sine crosswind |
+| **Level 2** | Target Range | `5` | `15s` | Floating straw target patrolling at constant speed |
+| **Level 3** | Seagull Poles | `8` | `25s` | Two wooden poles; bidirectional seagulls spawn every `3.0s` (`+15/+10` flying, `+10/+5` perched) |
+| **Level 4** | Knight Siege | `INF` | `60s` | Advancing armored knights: shield/foot bounce + stagger, 2 headshots to kill (1st pops helmet revealing bald/short-hair), `2.0s` respawn |
+| **Level 5** | Knight Summoner Pair | `INF` | `60s` | Normal knight + praying knight pair: praying knight briefly kneels (`1.0s`) to summon a circling seagull (`+10`, `5.0s` resummon only if killed), then advances & attacks; seagull leaves only when the praying knight dies; next pair `2.5s` after clear |
 
 ### Built With
 
@@ -85,7 +92,7 @@
 
 | Platform | How to Play |
 | :--- | :--- |
-| **Web / Android PWA** | Open [https://muhsin-603.github.io/The-Hunter-/](https://muhsin-603.github.io/The-Hunter-/) (HTTPS supports offline install) |
+| **Web / Android PWA** | Open [https://muhsin-603.github.io/The-Hunter/](https://muhsin-603.github.io/The-Hunter/) (HTTPS supports offline install) |
 | **Offline Single File** | Double-click `standalone/the-hunter.html` in any browser (no server required) |
 | **Windows Terminal** | Run `.\standalone\the-hunter.exe` or `.\target\release\the-hunter.exe` (local testing) |
 
@@ -128,15 +135,16 @@
 ```text
 The-Hunter/
 ├── src/
-│   ├── engine.rs          # Pure simulation, physics, shifting wind, projection, scoring
-│   ├── levels.rs          # Data-driven level configs (Level 1, Level 2) & target motion
+│   ├── engine.rs          # Pure simulation, physics, shifting wind, projection, seagulls & knights
+│   ├── levels.rs          # Data-driven level configs (Levels 1–5) & enemy/target tuning
 │   ├── assets.rs          # Mixed ASCII/Braille/half-block renderer, sun-clock, HUD & menus
-│   ├── sixel_sprites.rs   # Baked selective-color player & target sprite arrays
+│   ├── sixel_sprites.rs   # Baked selective-color player, target, pole & seagull sprite arrays
+│   ├── knight_sprites.rs  # Baked armored knight sprites (standing, guard, strike, kneel-pray, helmet)
 │   ├── wasm.rs            # Raw extern "C" exports for WebAssembly
 │   ├── lib.rs             # Crate library root
 │   └── main.rs            # Windows terminal loop (crossterm)
 ├── tests/
-│   └── engine_tests.rs    # Unit, regression, menu, WASM, and native/WASM parity tests
+│   └── engine_tests.rs    # 42 unit, regression, menu, WASM, and native/WASM parity tests
 ├── web/
 │   ├── index.html         # Canvas host, touch joystick, Start/Level/Settings/Pause/Round Over UI
 │   ├── manifest.json      # Fullscreen landscape PWA manifest
@@ -146,8 +154,7 @@ The-Hunter/
 ├── standalone/            # Git-ignored local standalone outputs
 │   ├── the-hunter.html    # Self-contained offline HTML (base64-embedded WASM)
 │   └── the-hunter.exe     # Copy of release Windows executable
-├── assets/                # Source player & target PNG assets (incl. target-floating.png)
-├── ref/                   # Visual reference images
+├── assets/                # Source PNG assets (player, target, arrow, pole, seagull, knights)
 ├── architecture/
 │   └── memory/            # Modular current-state architecture memory docs
 ├── GEMINI.md / AGENTS.md  # Project rules & coding guidelines
@@ -199,18 +206,20 @@ The-Hunter/
 
 - [x] Level 1 range, ballistics, shifting wind, ring scoring
 - [x] Selective-color player draw/release animation, standing target & flexing/stuck arrows
-- [x] Combined sun-clock `15s` round timer & hold-stamina drain mechanic
+- [x] Combined sun-clock round timer & hold-stamina drain mechanic
 - [x] Unified Start, Level Select, Settings, Pause & Round Over menus (`.exe` & web)
 - [x] Data-driven `src/levels.rs` + Level 2 constant-speed floating target
+- [x] Level 3 seagull poles (bidirectional spawning, head/body scoring, falling & vanish fade)
+- [x] Level 4 knight siege (shield/foot bounce, helmet pop, 2-headshot kill, unlimited arrows)
+- [x] Level 5 knight summoner pair (praying knight summons circling seagull with `5.0s` resummon, then advances & attacks)
 - [x] WebAssembly + offline Landscape PWA (network-first SW) + GitHub Pages deploy
 - [x] Self-contained standalone HTML & `.exe` sync
 - [x] Movable & resizable phone joystick
-- [ ] Level 3+ (new wind patterns, target distances, obstacles)
+- [ ] Level 6+ (new enemy types, wind patterns, obstacles)
 - [ ] Android `.apk` wrapper
 - [ ] Sound effects / feedback
-- [ ] <!-- EDIT: Add your next planned feature -->
 
-See the [open issues](https://github.com/Muhsin-603/The-Hunter-/issues) for proposed features and known issues.
+See the [open issues](https://github.com/Muhsin-603/The-Hunter/issues) for proposed features and known issues.
 
 ---
 
@@ -228,10 +237,9 @@ Distributed under the MIT License. See [LICENSE.md](LICENSE.md) for details.
 
 ## Contact
 
-<!-- EDIT: Fill in your details -->
 - **Author:** Muhsin P
 - **Email:** muhsinpootheri@gmail.com
-- **Project Link:** [https://github.com/Muhsin-603/The-Hunter-](https://github.com/Muhsin-603/The-Hunter-)
+- **Project Link:** [https://github.com/Muhsin-603/The-Hunter](https://github.com/Muhsin-603/The-Hunter)
 
 <!-- MARKDOWN REFERENCE LINKS -->
 [rust-badge]: https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white
