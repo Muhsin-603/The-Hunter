@@ -1345,6 +1345,15 @@ impl GameState {
         }
 
         if self.knight.is_none() {
+            if self.config.knight.max_knights > 0
+                && self.knight_spawn_count >= self.config.knight.max_knights
+            {
+                self.round_over = true;
+                self.menu_index = 0;
+                self.charging = false;
+                self.power = 0.0;
+                return;
+            }
             self.knight_spawn_timer -= delta_seconds;
             if self.knight_spawn_timer <= 0.0 {
                 let hair_variant = self.next_knight_hair_variant();

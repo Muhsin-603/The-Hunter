@@ -1120,9 +1120,11 @@ fn web_spacebar_and_settings_modal_guards_are_wired() {
 }
 
 #[test]
-fn level_4_knight_spawns_single_unit_and_limits_arrows_to_thirty() {
+fn level_4_knight_spawns_up_to_five_with_twelve_arrows_and_forty_seconds() {
     let level_4 = LevelConfig::level_4();
-    assert_eq!(level_4.max_arrows, 30);
+    assert_eq!(level_4.max_arrows, 12);
+    assert_eq!(level_4.knight.max_knights, 5);
+    assert!((level_4.round_duration_seconds - 40.0).abs() < 1e-4);
     assert!((level_4.knight.respawn_interval_seconds - 2.0).abs() < 1e-4);
     assert!((level_4.knight.spawn_x - 23.5).abs() < 1e-4);
     assert!((level_4.knight.strike_distance_x - 5.4).abs() < 1e-4);
@@ -1130,15 +1132,15 @@ fn level_4_knight_spawns_single_unit_and_limits_arrows_to_thirty() {
     let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
     assert_eq!(game_state.config.mode, LevelMode::KnightSiege);
-    assert_eq!(game_state.arrows_left, 30);
+    assert_eq!(game_state.arrows_left, 12);
     assert!(!game_state.has_unlimited_arrows());
-    assert!((game_state.config.round_duration_seconds - 60.0).abs() < 1e-4);
+    assert!((game_state.config.round_duration_seconds - 40.0).abs() < 1e-4);
 
     let mut initial_frame = String::new();
     render_frame(&game_state, &mut initial_frame);
     assert!(
-        initial_frame.contains("ARROWS:30/30"),
-        "expected Level 4 HUD to display ARROWS:30/30"
+        initial_frame.contains("ARROWS:12/12"),
+        "expected Level 4 HUD to display ARROWS:12/12"
     );
 
     // Firing decrements arrow count
@@ -1147,7 +1149,7 @@ fn level_4_knight_spawns_single_unit_and_limits_arrows_to_thirty() {
     game_state.power = 0.8;
     game_state.release_fire();
     assert!(game_state.arrow.is_some());
-    assert_eq!(game_state.arrows_left, 29);
+    assert_eq!(game_state.arrows_left, 11);
     assert!(!game_state.round_over);
 
     // Spawns exactly one knight from the right
@@ -1159,7 +1161,16 @@ fn level_4_knight_spawns_single_unit_and_limits_arrows_to_thirty() {
     assert!(knight.helmet_on);
     assert!(knight.pos.x > 22.0, "knight must walk in from off-screen right (got {})", knight.pos.x);
 
+    // When all 5 knights have spawned and been cleared, the round ends
+    game_state.knight = None;
+    game_state.knight_spawn_count = 5;
+    game_state.knight_spawn_timer = 0.0;
+    game_state.tick(0.1);
+    assert!(game_state.knight.is_none());
+    assert!(game_state.round_over);
+
     // When the final arrow misses and lands, the round ends and further charging is blocked
+    game_state.load_level_index(3);
     game_state.arrows_left = 1;
     game_state.pitch = -0.15;
     game_state.start_charge();
