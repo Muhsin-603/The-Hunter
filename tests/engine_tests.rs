@@ -1670,3 +1670,59 @@ fn level_5_pair_respawns_after_2_5s_and_renders_praying_sprite() {
     assert!(game_state.praying_knight.is_some(), "next praying knight should spawn after 2.5s");
 }
 
+#[test]
+fn contact_shadows_render_under_falling_helmet_and_fade_with_altitude() {
+    let mut game_state = GameState::new(LevelConfig::level_4());
+    game_state.load_level_index(3);
+    game_state.knight = None;
+    game_state.show_aim_arc = false;
+
+    let (_, ground_row) = project_iso(Vec3::new(12.0, 0.0, 0.0), &game_state.config.grid);
+    let ground_row_index = ground_row as usize;
+
+    let mut baseline_frame = String::new();
+    render_frame(&game_state, &mut baseline_frame);
+    let baseline_row = baseline_frame
+        .lines()
+        .nth(ground_row_index)
+        .expect("ground row should exist")
+        .to_string();
+
+    // High helmet (z = 6.0): sprite is far above ground_row, so any ground_row diff is the shadow
+    game_state.falling_helmet = Some(the_hunter::engine::FallingHelmet {
+        pos: Vec3::new(12.0, 0.0, 6.0),
+        vel: Vec3::new(0.0, 0.0, 0.0),
+        fade_progress: 0.0,
+    });
+    let mut high_helmet_frame = String::new();
+    render_frame(&game_state, &mut high_helmet_frame);
+    let high_helmet_row = high_helmet_frame
+        .lines()
+        .nth(ground_row_index)
+        .expect("ground row should exist")
+        .to_string();
+    assert_ne!(
+        baseline_row, high_helmet_row,
+        "falling helmet should cast a contact shadow onto the ground row"
+    );
+
+    // Fully faded helmet should cast no contact shadow
+    game_state.falling_helmet = Some(the_hunter::engine::FallingHelmet {
+        pos: Vec3::new(12.0, 0.0, 6.0),
+        vel: Vec3::new(0.0, 0.0, 0.0),
+        fade_progress: 1.0,
+    });
+    let mut faded_helmet_frame = String::new();
+    render_frame(&game_state, &mut faded_helmet_frame);
+    let faded_helmet_row = faded_helmet_frame
+        .lines()
+        .nth(ground_row_index)
+        .expect("ground row should exist")
+        .to_string();
+    assert_eq!(
+        baseline_row, faded_helmet_row,
+        "completely faded helmet should not cast a contact shadow"
+    );
+}
+
+

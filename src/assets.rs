@@ -72,23 +72,46 @@ impl MixedCanvas {
         }
     }
 
-    fn draw_shadow_ellipse(
+    fn draw_contact_shadow(
         &mut self,
         center_x: i32,
         center_y: i32,
-        radius_x: i32,
-        radius_y: i32,
+        base_radius_x: i32,
+        base_radius_y: i32,
+        altitude_z: f32,
+        fade_progress: f32,
     ) {
-        for offset_y in -radius_y..=radius_y {
-            for offset_x in -radius_x..=radius_x {
-                let normalized_distance_squared =
-                    (offset_x as f32 / radius_x.max(1) as f32).powi(2)
-                        + (offset_y as f32 / radius_y.max(1) as f32).powi(2);
-                let passes_dither = (offset_x + offset_y) & 1 == 0;
-                if normalized_distance_squared <= 1.0
-                    && (passes_dither || normalized_distance_squared < 0.45)
-                {
-                    self.set_dot(center_x + offset_x, center_y + offset_y, 48);
+        let visibility = (1.0 - fade_progress.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+        if visibility <= 0.05 {
+            return;
+        }
+        let height_ratio = (altitude_z.max(0.0) / 8.0).clamp(0.0, 1.0);
+        let altitude_scale = 1.0 - height_ratio * 0.55;
+        let scaled_radius_x = ((base_radius_x as f32) * altitude_scale).round().max(2.0) as i32;
+        let scaled_radius_y = ((base_radius_y as f32) * altitude_scale).round().max(1.0) as i32;
+        let shadow_strength = visibility * (1.0 - height_ratio * 0.45);
+        let core_luminance = (48.0 * shadow_strength).round().clamp(16.0, 48.0) as u8;
+        let rim_luminance = (32.0 * shadow_strength).round().clamp(14.0, 32.0) as u8;
+        let inverse_radius_x = 1.0 / scaled_radius_x.max(1) as f32;
+        let inverse_radius_y = 1.0 / scaled_radius_y.max(1) as f32;
+
+        for offset_y in -scaled_radius_y..=scaled_radius_y {
+            for offset_x in -scaled_radius_x..=scaled_radius_x {
+                let normalized_distance_squared = (offset_x as f32 * inverse_radius_x).powi(2)
+                    + (offset_y as f32 * inverse_radius_y).powi(2);
+                if normalized_distance_squared > 1.0 {
+                    continue;
+                }
+                let is_inner_core = normalized_distance_squared < 0.42;
+                let passes_ordered_dither = if shadow_strength > 0.65 {
+                    (offset_x + offset_y) & 1 == 0
+                } else {
+                    (offset_x.rem_euclid(2) == 0) && (offset_y.rem_euclid(2) == 0)
+                };
+                if is_inner_core && shadow_strength > 0.5 {
+                    self.set_dot(center_x + offset_x, center_y + offset_y, core_luminance);
+                } else if passes_ordered_dither {
+                    self.set_dot(center_x + offset_x, center_y + offset_y, rim_luminance);
                 }
             }
         }
@@ -281,7 +304,7 @@ fn draw_target(canvas: &mut MixedCanvas, game_state: &GameState) {
 
     match game_state.config.target.sprite {
         TargetSprite::Standing => {
-            canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 14, 3);
+            canvas.draw_contact_shadow(stand_base_x + 2, stand_base_y + 2, 14, 3, 0.0, 0.0);
             // Baked 3/4 target sprite aligned so red bullseye centroid (col 6, row 4) sits on target_pos
             draw_color_halfblock_sprite(
                 canvas,
@@ -291,7 +314,14 @@ fn draw_target(canvas: &mut MixedCanvas, game_state: &GameState) {
             );
         }
         TargetSprite::Floating => {
-            canvas.draw_shadow_ellipse(stand_base_x + 2, stand_base_y + 2, 10, 2);
+            canvas.draw_contact_shadow(
+                stand_base_x + 2,
+                stand_base_y + 2,
+                12,
+                3,
+                target_position.z,
+                0.0,
+            );
             // Baked floating target sprite aligned so yellow bullseye centroid (col 7, row 5) sits on target_pos
             draw_color_halfblock_sprite(
                 canvas,
@@ -384,7 +414,7 @@ fn draw_poles_and_seagulls(canvas: &mut MixedCanvas, game_state: &GameState) {
     for pole in &game_state.poles {
         let (base_dot_x, base_dot_y) = project_dot(pole.base_pos, grid);
         let (perch_col, perch_row) = project_iso(pole.perch_pos(), grid);
-        canvas.draw_shadow_ellipse(base_dot_x + 2, base_dot_y + 2, 10, 2);
+        canvas.draw_contact_shadow(base_dot_x + 2, base_dot_y + 2, 10, 2, 0.0, 0.0);
         let pole_sprite = if pole.sprite_variant == 0 {
             &sixel_sprites::HB_POLE_1
         } else {
@@ -402,9 +432,14 @@ fn draw_poles_and_seagulls(canvas: &mut MixedCanvas, game_state: &GameState) {
             SeagullPhase::Vanishing { fade_progress } => fade_progress,
             _ => 0.0,
         };
-        if fade_progress < 0.7 {
-            canvas.draw_shadow_ellipse(ground_dot_x + 1, ground_dot_y + 1, 8, 2);
-        }
+        canvas.draw_contact_shadow(
+            ground_dot_x + 1,
+            ground_dot_y + 1,
+            9,
+            2,
+            seagull.pos.z,
+            fade_progress,
+        );
 
         match seagull.phase {
             SeagullPhase::Approaching { .. }
@@ -460,11 +495,17 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
             KnightPhase::Vanishing { fade_progress } => fade_progress,
             _ => 0.0,
         };
-        if fade_progress < 0.7 {
-            canvas.draw_shadow_ellipse(base_dot_x + 1, base_dot_y + 2, 16, 3);
-        }
         let is_striking = matches!(summoner.phase, KnightPhase::Striking { .. });
         let is_staggered = matches!(summoner.phase, KnightPhase::Staggered { .. });
+        let shadow_radius_x = if is_striking { 20 } else { 16 };
+        canvas.draw_contact_shadow(
+            base_dot_x + 1,
+            base_dot_y + 2,
+            shadow_radius_x,
+            3,
+            0.0,
+            fade_progress,
+        );
         let stagger_offset = if is_staggered { 1 } else { 0 };
         let walk_frame_on = !is_staggered && (((summoner.anim_time / 0.28) as u32) % 2 == 1);
         if game_state.praying_knight_kneeling {
@@ -551,12 +592,17 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
             KnightPhase::Vanishing { fade_progress } => fade_progress,
             _ => 0.0,
         };
-        if fade_progress < 0.7 {
-            canvas.draw_shadow_ellipse(base_dot_x + 1, base_dot_y + 2, 16, 3);
-        }
-
         let is_striking = matches!(knight.phase, KnightPhase::Striking { .. });
         let is_staggered = matches!(knight.phase, KnightPhase::Staggered { .. });
+        let shadow_radius_x = if is_striking { 20 } else { 16 };
+        canvas.draw_contact_shadow(
+            base_dot_x + 1,
+            base_dot_y + 2,
+            shadow_radius_x,
+            3,
+            0.0,
+            fade_progress,
+        );
         let stagger_offset = if is_staggered { 1 } else { 0 };
         let walk_frame_on = !is_staggered && (((knight.anim_time / 0.28) as u32) % 2 == 1);
 
@@ -621,6 +667,16 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
     }
 
     if let Some(helmet) = &game_state.falling_helmet {
+        let (helmet_ground_x, helmet_ground_y) =
+            project_dot(Vec3::new(helmet.pos.x, helmet.pos.y, 0.0), grid);
+        canvas.draw_contact_shadow(
+            helmet_ground_x,
+            helmet_ground_y,
+            7,
+            2,
+            helmet.pos.z,
+            helmet.fade_progress,
+        );
         let (helmet_col, helmet_row) = project_iso(helmet.pos, grid);
         draw_color_halfblock_sprite_ex(
             canvas,
@@ -646,9 +702,14 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
     );
 
     // Ground shadow under kneeling ranger
-    if game_state.archer_fade_progress < 0.7 {
-        canvas.draw_shadow_ellipse(ground_dot_x + 2, ground_dot_y + 6, 18, 4);
-    }
+    canvas.draw_contact_shadow(
+        ground_dot_x + 2,
+        ground_dot_y + 6,
+        18,
+        4,
+        0.0,
+        game_state.archer_fade_progress,
+    );
 
     // Half-block ranger sprite with olive-green hood color revealed and rest grayscale
     let (shake_column_offset, shake_row_offset) = comic_shake(game_state.time);
