@@ -12,3 +12,4 @@ Follow [architecture/memory/README.md](architecture/memory/README.md) and [GEMIN
 6. **Mandatory:** Use clearly defined, descriptive English variable names so every variable identifies its exact use and the code reads simply like English.
 7. **Mandatory:** Always keep `standalone/the-hunter.exe` (copied from `target/release/the-hunter.exe`) updated in `standalone/` alongside `standalone/the-hunter.html`.
 8. **Mandatory:** Update the affected `architecture/memory/*.md` file(s) whenever a prompt changes code, config, architecture, or verified facts.
+9. **Mandatory:** Update `LEVELS.md` (not `README.md`) whenever a level is added, removed, or its config/mechanics/timings/scoring change.

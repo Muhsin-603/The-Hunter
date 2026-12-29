@@ -71,13 +71,9 @@
 
 ### Levels
 
-| Level | Mode | Arrows | Timer | Description |
-| :--- | :--- | :--- | :--- | :--- |
-| **Level 1** | Target Range | `5` | `15s` | Static target with concentric ring scoring (`10 / 5 / 2`) and sine crosswind |
-| **Level 2** | Target Range | `5` | `15s` | Floating straw target patrolling at constant speed |
-| **Level 3** | Seagull Poles | `8` | `25s` | Two wooden poles; bidirectional seagulls spawn every `3.0s` (`+15/+10` flying, `+10/+5` perched) |
-| **Level 4** | Knight Siege | `INF` | `60s` | Advancing armored knights: shield/foot bounce + stagger, 2 headshots to kill (1st pops helmet revealing bald/short-hair), `2.0s` respawn |
-| **Level 5** | Knight Summoner Pair | `INF` | `60s` | Normal knight + praying knight pair: praying knight briefly kneels (`1.0s`) to summon a circling seagull (`+10`, `5.0s` resummon only if killed), then advances & attacks; seagull leaves only when the praying knight dies; next pair `2.5s` after clear |
+The game currently features **5 data-driven levels** (`Target Range`, `Floating Target`, `Seagull Poles`, `Knight Siege`, and `Knight Summoner Pair`).
+
+See [**LEVELS.md**](LEVELS.md) for the full breakdown of each level's arrows, timers, wind, hitboxes, scoring, and enemy mechanics.
 
 ### Built With
 
@@ -157,6 +153,7 @@ The-Hunter/
 ├── assets/                # Source PNG assets (player, target, arrow, pole, seagull, knights)
 ├── architecture/
 │   └── memory/            # Modular current-state architecture memory docs
+├── LEVELS.md              # Full details for every level (arrows, timers, hitboxes, mechanics)
 ├── GEMINI.md / AGENTS.md  # Project rules & coding guidelines
 └── Cargo.toml
 ```

@@ -31,3 +31,4 @@ All level definitions and tunables live in `src/levels.rs` (moved out of `src/en
 2. Add matching `[ LEVEL N ]` button + `exports.wasm_load_level(N - 1)` handler in `web/index.html` (parity test enforces this).
 3. Rust `LevelSelect` screen and `Round Over` `[ NEXT LEVEL ]` button auto-adapt from `available_levels()`.
 4. Keep user's manual `max_hold_seconds: 3.0` tuning intact.
+5. Update `LEVELS.md` (not `README.md`) with the level's full player-facing details, and update this file with structural changes.
