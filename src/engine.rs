@@ -167,6 +167,23 @@ pub struct FallingHelmet {
     pub fade_progress: f32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplatterParticle {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub is_core: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeadSplatter {
+    pub origin: Vec3,
+    pub elapsed_seconds: f32,
+    pub duration_seconds: f32,
+    pub squirts_spawned: u32,
+    pub seed: u32,
+    pub particles: Vec<SplatterParticle>,
+}
+
 #[derive(Debug, Clone)]
 pub struct GameState {
     pub config: LevelConfig,
@@ -196,6 +213,7 @@ pub struct GameState {
     pub knight_spawn_timer: f32,
     pub knight_spawn_count: u32,
     pub falling_helmet: Option<FallingHelmet>,
+    pub head_splatters: Vec<HeadSplatter>,
     pub arrow_bouncing: bool,
     pub archer_dead: bool,
     pub archer_fade_progress: f32,
@@ -251,6 +269,7 @@ impl GameState {
             knight_spawn_timer,
             knight_spawn_count: 0,
             falling_helmet: None,
+            head_splatters: Vec::new(),
             arrow_bouncing: false,
             archer_dead: false,
             archer_fade_progress: 0.0,
@@ -480,6 +499,7 @@ impl GameState {
             } else if self.config.mode == LevelMode::KnightSummonerPair {
                 self.update_knight_summoner_pair(delta_seconds);
             }
+            self.update_head_splatters(delta_seconds);
         }
         if self.charging {
             let drain_multiplier = 0.6 + 0.8 * self.power;
@@ -571,6 +591,10 @@ impl GameState {
                                         knight.phase = KnightPhase::Vanishing {
                                             fade_progress: 0.0,
                                         };
+                                        self.spawn_head_splatter(
+                                            Vec3::new(knight.pos.x, knight.pos.y, 4.9),
+                                            self.knight_spawn_count,
+                                        );
                                         self.score += 25;
                                         self.last_hit = Some(25);
                                         self.knight_spawn_timer =
@@ -1135,6 +1159,95 @@ impl GameState {
         }
     }
 
+    fn append_blood_fountain_squirt(
+        origin: Vec3,
+        seed: u32,
+        squirt_index: u32,
+        particles: &mut Vec<SplatterParticle>,
+    ) {
+        let mut hash_state = seed
+            .wrapping_mul(747796405)
+            .wrapping_add(squirt_index.wrapping_mul(2654435761))
+            .wrapping_add(2891336453);
+        let (particle_count, min_vertical_speed, max_vertical_speed, max_horizontal_spread) =
+            match squirt_index {
+                0 => (14usize, 5.8_f32, 10.5_f32, 4.2_f32),
+                1 => (12usize, 4.6_f32, 8.4_f32, 3.4_f32),
+                _ => (9usize, 3.2_f32, 6.2_f32, 2.6_f32),
+            };
+
+        for particle_index in 0..particle_count {
+            hash_state = hash_state
+                .wrapping_mul(1664525)
+                .wrapping_add(1013904223);
+            let random_unit_x = (hash_state & 0xFFFF) as f32 / 65535.0;
+            hash_state = hash_state
+                .wrapping_mul(1664525)
+                .wrapping_add(1013904223);
+            let random_unit_z = (hash_state & 0xFFFF) as f32 / 65535.0;
+
+            let centered_fan = (random_unit_x - 0.42) * 2.0;
+            let horizontal_speed = centered_fan * max_horizontal_spread;
+            let vertical_speed =
+                min_vertical_speed + random_unit_z * (max_vertical_speed - min_vertical_speed);
+            let is_core = particle_index < particle_count / 2 + 1;
+
+            particles.push(SplatterParticle {
+                pos: origin,
+                vel: Vec3::new(horizontal_speed, 0.0, vertical_speed),
+                is_core,
+            });
+        }
+    }
+
+    fn spawn_head_splatter(&mut self, origin: Vec3, seed: u32) {
+        let burst_seed = seed.wrapping_add(self.head_splatters.len() as u32 * 97);
+        let mut particles = Vec::with_capacity(35);
+        Self::append_blood_fountain_squirt(origin, burst_seed, 0, &mut particles);
+
+        self.head_splatters.push(HeadSplatter {
+            origin,
+            elapsed_seconds: 0.0,
+            duration_seconds: 0.95,
+            squirts_spawned: 1,
+            seed: burst_seed,
+            particles,
+        });
+    }
+
+    fn update_head_splatters(&mut self, delta_seconds: f32) {
+        let gravity = self.config.gravity;
+        let squirt_trigger_times = [0.0_f32, 0.18, 0.38];
+        for splatter in &mut self.head_splatters {
+            splatter.elapsed_seconds += delta_seconds;
+            while (splatter.squirts_spawned as usize) < squirt_trigger_times.len()
+                && splatter.elapsed_seconds >= squirt_trigger_times[splatter.squirts_spawned as usize]
+            {
+                let next_squirt_index = splatter.squirts_spawned;
+                Self::append_blood_fountain_squirt(
+                    splatter.origin,
+                    splatter.seed,
+                    next_squirt_index,
+                    &mut splatter.particles,
+                );
+                splatter.squirts_spawned += 1;
+            }
+            for particle in &mut splatter.particles {
+                if particle.pos.z > 0.0 || particle.vel.z > 0.0 {
+                    particle.vel.z -= gravity * delta_seconds;
+                    particle.pos.x += particle.vel.x * delta_seconds;
+                    particle.pos.z += particle.vel.z * delta_seconds;
+                    if particle.pos.z <= 0.0 {
+                        particle.pos.z = 0.0;
+                        particle.vel = Vec3::new(0.0, 0.0, 0.0);
+                    }
+                }
+            }
+        }
+        self.head_splatters
+            .retain(|splatter| splatter.elapsed_seconds < splatter.duration_seconds);
+    }
+
     fn update_knight_siege(&mut self, delta_seconds: f32) {
         if let Some(mut helmet) = self.falling_helmet {
             if helmet.pos.z > 0.0 || helmet.vel.z > 0.0 {
@@ -1295,6 +1408,10 @@ impl GameState {
                     (true, false)
                 } else {
                     knight.phase = KnightPhase::Vanishing { fade_progress: 0.0 };
+                    self.spawn_head_splatter(
+                        Vec3::new(knight.pos.x, knight.pos.y, helmet_pop_height_z - 0.5),
+                        self.knight_spawn_count,
+                    );
                     self.score += 25;
                     self.last_hit = Some(25);
                     (true, true)

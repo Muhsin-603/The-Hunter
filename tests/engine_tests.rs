@@ -1725,4 +1725,82 @@ fn contact_shadows_render_under_falling_helmet_and_fade_with_altitude() {
     );
 }
 
+#[test]
+fn level_4_second_headshot_removes_head_and_triggers_three_squirt_fountain() {
+    let mut game_state = GameState::new(LevelConfig::level_4());
+    game_state.load_level_index(3);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(12.0, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::ShortHair,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+
+    // First headshot only pops the helmet — no blood fountain yet, head is visible
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert!(
+        game_state.head_splatters.is_empty(),
+        "helmet pop should not trigger blood fountain"
+    );
+    let mut unhelmeted_frame = String::new();
+    render_frame(&game_state, &mut unhelmeted_frame);
+    assert!(
+        unhelmeted_frame.contains("156;94;48"),
+        "unhelmeted knight should still show head before lethal shot"
+    );
+
+    // Second lethal headshot immediately removes the head and launches squirt #1
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert_eq!(game_state.head_splatters.len(), 1);
+    assert_eq!(game_state.head_splatters[0].squirts_spawned, 1);
+    let first_squirt_particles = game_state.head_splatters[0].particles.len();
+    assert!(first_squirt_particles >= 12);
+
+    let mut impact_frame = String::new();
+    render_frame(&game_state, &mut impact_frame);
+    assert!(
+        !impact_frame.contains("156;94;48") && !impact_frame.contains("232;190;152"),
+        "knight head should disappear immediately on lethal 2nd headshot"
+    );
+    assert!(
+        impact_frame.contains("235;22;30"),
+        "expected aggressive bright-crimson fountain jet pixels"
+    );
+
+    // Advance past squirt #2 (0.18s) -> particle count grows
+    for _ in 0..4 {
+        game_state.tick(0.05);
+    }
+    assert_eq!(game_state.head_splatters[0].squirts_spawned, 2);
+    assert!(game_state.head_splatters[0].particles.len() > first_squirt_particles);
+    let second_squirt_particles = game_state.head_splatters[0].particles.len();
+
+    // Advance past squirt #3 (0.38s) -> all 3 squirts fired
+    for _ in 0..4 {
+        game_state.tick(0.05);
+    }
+    assert_eq!(game_state.head_splatters[0].squirts_spawned, 3);
+    assert!(game_state.head_splatters[0].particles.len() > second_squirt_particles);
+
+    // After fountain duration finishes, splatter clears cleanly
+    for _ in 0..20 {
+        game_state.tick(0.05);
+    }
+    assert!(
+        game_state.head_splatters.is_empty(),
+        "blood fountain should expire after its animation duration"
+    );
+}
+
 
