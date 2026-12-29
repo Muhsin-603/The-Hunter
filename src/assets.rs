@@ -1,8 +1,8 @@
 use std::fmt::Write;
 
 use crate::engine::{
-    arrow_screen_angle, comic_shake, project_iso, project_iso_f, wind_at, AppScreen, ArcherPose,
-    GameState, KnightHairVariant, KnightPhase, SeagullPhase, Vec3,
+    arrow_screen_angle, comic_shake, knight_fall_to_knees_progress, project_iso, project_iso_f,
+    wind_at, AppScreen, ArcherPose, GameState, KnightHairVariant, KnightPhase, SeagullPhase, Vec3,
 };
 use crate::levels::{available_levels, GridConfig, LevelMode, TargetSprite};
 
@@ -509,11 +509,12 @@ fn draw_poles_and_seagulls(canvas: &mut MixedCanvas, game_state: &GameState) {
 }
 
 fn knight_visual_fade_after_splatter(fade_progress: f32) -> f32 {
-    const SPLATTER_HOLD_RATIO: f32 = 0.55;
-    if fade_progress <= SPLATTER_HOLD_RATIO {
+    const FALL_AND_SPLATTER_HOLD_RATIO: f32 = 0.72;
+    if fade_progress <= FALL_AND_SPLATTER_HOLD_RATIO {
         0.0
     } else {
-        ((fade_progress - SPLATTER_HOLD_RATIO) / (1.0 - SPLATTER_HOLD_RATIO)).clamp(0.0, 1.0)
+        ((fade_progress - FALL_AND_SPLATTER_HOLD_RATIO) / (1.0 - FALL_AND_SPLATTER_HOLD_RATIO))
+            .clamp(0.0, 1.0)
     }
 }
 
@@ -523,9 +524,9 @@ fn draw_head_splatters(canvas: &mut MixedCanvas, game_state: &GameState) {
     let mid_crimson: RgbColor = (160, 12, 20);
     let dark_pool_crimson: RgbColor = (105, 8, 14);
     let squirt_pulse_windows: [(f32, f32, i32); 3] = [
-        (0.0, 0.11, 6),
-        (0.18, 0.28, 5),
-        (0.38, 0.47, 4),
+        (0.0, 0.16, 6),
+        (0.35, 0.50, 5),
+        (0.72, 0.86, 4),
     ];
 
     for splatter in &game_state.head_splatters {
@@ -641,7 +642,15 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
         let stagger_offset = if is_staggered { 1 } else { 0 };
         let walk_frame_on = !is_staggered && (((summoner.anim_time / 0.28) as u32) % 2 == 1);
         let is_decapitated = matches!(summoner.phase, KnightPhase::Vanishing { .. });
-        if game_state.praying_knight_kneeling {
+        let fall_progress = match summoner.phase {
+            KnightPhase::Vanishing { fade_progress } => {
+                knight_fall_to_knees_progress(fade_progress)
+            }
+            _ => 0.0,
+        };
+        let collapse_column_offset = -(fall_progress * 2.0).round() as i32;
+        let show_kneeling_pose = game_state.praying_knight_kneeling || fall_progress >= 0.35;
+        if show_kneeling_pose {
             let pray_sprite = if summoner.helmet_on {
                 &knight_sprites::HB_KNIGHT_HELM_PRAY
             } else {
@@ -652,7 +661,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
             };
             draw_color_halfblock_sprite_clipped(
                 canvas,
-                summoner_col - 14 + stagger_offset,
+                summoner_col - 14 + stagger_offset + collapse_column_offset,
                 summoner_row - 16,
                 pray_sprite,
                 false,
@@ -745,8 +754,29 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
         let walk_frame_on = !is_staggered && (((knight.anim_time / 0.28) as u32) % 2 == 1);
 
         let is_decapitated = matches!(knight.phase, KnightPhase::Vanishing { .. });
+        let fall_progress = match knight.phase {
+            KnightPhase::Vanishing { fade_progress } => {
+                knight_fall_to_knees_progress(fade_progress)
+            }
+            _ => 0.0,
+        };
+        let collapse_column_offset = -(fall_progress * 2.0).round() as i32;
         let head_clip_rows = if is_decapitated { 6 } else { 0 };
-        if is_striking {
+        if is_decapitated && fall_progress >= 0.35 {
+            let kneel_sprite = match knight.hair_variant {
+                KnightHairVariant::Bald => &knight_sprites::HB_KNIGHT_BALD_PRAY,
+                KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_PRAY,
+            };
+            draw_color_halfblock_sprite_clipped(
+                canvas,
+                knight_col - 14 + stagger_offset + collapse_column_offset,
+                knight_row - 16,
+                kneel_sprite,
+                false,
+                fade_progress,
+                15,
+            );
+        } else if is_striking {
             let strike_sprite = if knight.helmet_on {
                 &knight_sprites::HB_KNIGHT_HELM_STRIKE
             } else {
@@ -845,6 +875,8 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         grid,
     );
 
+    let archer_visual_fade = knight_visual_fade_after_splatter(game_state.archer_fade_progress);
+
     // Ground shadow under kneeling ranger
     canvas.draw_contact_shadow(
         ground_dot_x + 2,
@@ -852,7 +884,7 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         18,
         4,
         0.0,
-        game_state.archer_fade_progress,
+        archer_visual_fade,
     );
 
     // Half-block ranger sprite with olive-green hood color revealed and rest grayscale
@@ -863,13 +895,14 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         ArcherPose::Charging(_) => &sixel_sprites::HB_P_DRAW_2,
         ArcherPose::Release => &sixel_sprites::HB_P_DRAW_3,
     };
-    draw_color_halfblock_sprite_ex(
+    draw_color_halfblock_sprite_clipped(
         canvas,
         archer_column - 11 + shake_column_offset,
         archer_row - 8 + shake_row_offset,
         selected_player_frame,
         false,
-        game_state.archer_fade_progress,
+        archer_visual_fade,
+        if game_state.archer_dead { 7 } else { 0 },
     );
 
     // 3D Ballistic Trajectory Arc + Ground Shadow + Target-Lock Feedback

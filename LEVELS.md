@@ -9,7 +9,7 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
 | **Level 1** | `0` | `LEVEL 1` | `TargetRange` | `5` | `15.0s` | `3.0s` |
 | **Level 2** | `1` | `LEVEL 2` | `TargetRange` | `5` | `15.0s` | `3.0s` |
 | **Level 3** | `2` | `LEVEL 3` | `SeagullPoles` | `8` | `25.0s` | `3.0s` |
-| **Level 4** | `3` | `LEVEL 4` | `KnightSiege` | `30` | `60.0s` | `3.0s` |
+| **Level 4** | `3` | `LEVEL 4` | `KnightSiege` | `12` | `40.0s` | `3.0s` |
 | **Level 5** | `4` | `LEVEL 5` | `KnightSummonerPair` | `INF` | `60.0s` | `3.0s` |
 
 ---
@@ -61,12 +61,12 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
 ---
 
 ## Level 4 — Knight Siege
-- **Mode:** `KnightSiege` | **Arrows:** `30` (`max_arrows: 30`) | **Timer:** `60.0s`
+- **Mode:** `KnightSiege` | **Arrows:** `12` (`max_arrows: 12`) | **Knights:** `5` (`max_knights: 5`) | **Timer:** `40.0s`
 - **Enemy:** Single armored knight marching right → left toward the archer (`KnightConfig`)
 - **Timing & movement:**
   - Spawns at `x = 23.5` (first at `0.4s`), walks left at `1.65`
-  - Respawns `2.0s` after the previous knight finishes vanishing (`0.75s` fade)
-  - Strikes at sword reach `x = 5.4` (`0.45s` windup), fades archer out (`0.8s`), and ends the round
+  - Respawns `2.0s` after the previous knight finishes vanishing (`1.55s` fall-to-knees & fade)
+  - Strikes at sword reach `x = 5.4` (`0.45s` windup), fades archer out (`1.55s`), and ends the round
 - **Hitboxes (`x` half-width `0.9`) & combat:**
   - **Foot** (`z: 0.0–1.1`): Arrow bounces off (`BLOCKED!`, `+0`), knight staggers `1.0s`
   - **Shield** (`z: 1.1–4.5`): Arrow bounces off (`BLOCKED!`, `+0`), knight raises guard & staggers `1.0s`

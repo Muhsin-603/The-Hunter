@@ -93,6 +93,8 @@ pub struct KnightConfig {
     pub foot_top_z: f32,
     pub shield_top_z: f32,
     pub head_top_z: f32,
+    /// Maximum knights to spawn in `KnightSiege` (`0` = unlimited).
+    pub max_knights: u32,
 }
 
 impl Default for KnightConfig {
@@ -105,12 +107,13 @@ impl Default for KnightConfig {
             respawn_interval_seconds: 2.0,
             stagger_duration_seconds: 1.0,
             strike_duration_seconds: 0.45,
-            vanish_duration_seconds: 0.75,
-            archer_death_fade_seconds: 0.8,
+            vanish_duration_seconds: 1.55,
+            archer_death_fade_seconds: 1.55,
             hit_half_width_x: 0.9,
             foot_top_z: 1.1,
             shield_top_z: 4.5,
             head_top_z: 6.4,
+            max_knights: 0,
         }
     }
 }
@@ -244,12 +247,12 @@ impl LevelConfig {
         config.round_duration_seconds = 25.0;
         config
     }
-    /// Level 4 setup: armored knights march right-to-left, 2 headshots to kill, 30 arrows, 60s timer.
+    /// Level 4 setup: armored knights march right-to-left, 2 headshots to kill, 12 arrows, 5 knights, 40s timer.
     pub fn level_4() -> Self {
         let mut config = Self::level_1();
         config.mode = LevelMode::KnightSiege;
-        config.max_arrows = 30;
-        config.round_duration_seconds = 60.0;
+        config.max_arrows = 12;
+        config.round_duration_seconds = 40.0;
         config.knight = KnightConfig {
             spawn_x: 23.5,
             strike_distance_x: 5.4,
@@ -258,12 +261,13 @@ impl LevelConfig {
             respawn_interval_seconds: 2.0,
             stagger_duration_seconds: 1.0,
             strike_duration_seconds: 0.45,
-            vanish_duration_seconds: 0.75,
-            archer_death_fade_seconds: 0.8,
+            vanish_duration_seconds: 1.55,
+            archer_death_fade_seconds: 1.55,
             hit_half_width_x: 0.9,
             foot_top_z: 1.1,
             shield_top_z: 4.5,
             head_top_z: 6.4,
+            max_knights: 5,
         };
         config
     }
@@ -274,6 +278,7 @@ impl LevelConfig {
         config.mode = LevelMode::KnightSummonerPair;
         config.max_arrows = 0; // Unlimited arrows
         config.round_duration_seconds = 60.0;
+        config.knight.max_knights = 0;
         config.pair = KnightPairConfig::default();
         config
     }
