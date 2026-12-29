@@ -1803,4 +1803,91 @@ fn level_4_second_headshot_removes_head_and_triggers_three_squirt_fountain() {
     );
 }
 
+#[test]
+fn deploy_pages_workflow_separates_upload_and_deploy_jobs() {
+    let workflows_dir = std::path::Path::new(".github/workflows");
+    let mut upload_workflow_count = 0usize;
+    for entry in std::fs::read_dir(workflows_dir).expect(".github/workflows must exist") {
+        let path = entry.expect("workflow entry must be readable").path();
+        if path.extension().and_then(|ext| ext.to_str()) == Some("yml")
+            || path.extension().and_then(|ext| ext.to_str()) == Some("yaml")
+        {
+            let content = std::fs::read_to_string(&path).expect("workflow file must be UTF-8");
+            if content.contains("actions/upload-pages-artifact@") {
+                upload_workflow_count += 1;
+            }
+        }
+    }
+    assert_eq!(
+        upload_workflow_count, 1,
+        "only one workflow file may upload a github-pages artifact"
+    );
+
+    let workflow = std::fs::read_to_string(".github/workflows/deploy-pages.yml")
+        .expect(".github/workflows/deploy-pages.yml must exist");
+
+    assert_eq!(
+        workflow.matches("actions/upload-pages-artifact@").count(),
+        1,
+        "workflow must upload exactly one github-pages artifact"
+    );
+    assert!(
+        workflow.contains("pages: write") && workflow.contains("id-token: write"),
+        "workflow permissions must include pages: write and id-token: write"
+    );
+    assert!(
+        workflow.contains("path: web"),
+        "upload-pages-artifact must publish the web folder"
+    );
+
+    let build_section = workflow
+        .split("\n  build:")
+        .nth(1)
+        .and_then(|rest| rest.split("\n  deploy:").next())
+        .expect("workflow must define a separate build job");
+    assert!(
+        !build_section.contains("\n          name:"),
+        "upload-pages-artifact must keep default artifact name \"github-pages\""
+    );
+
+    let deploy_section = workflow
+        .split("\n  deploy:")
+        .nth(1)
+        .expect("workflow must define a separate deploy job");
+    assert!(
+        deploy_section.contains("needs: build"),
+        "deploy job must wait for the build job"
+    );
+    assert!(
+        deploy_section.contains("name: github-pages"),
+        "deploy job must target the github-pages environment"
+    );
+    assert!(
+        !deploy_section.contains("actions/upload-pages-artifact@"),
+        "deploy job must not upload the artifact so re-running deploy cannot create duplicates"
+    );
+    assert!(
+        deploy_section.contains("actions/deploy-pages@"),
+        "deploy job must run actions/deploy-pages"
+    );
+
+    // Every cached PWA file in web/sw.js must exist under web/ before deploy
+    let sw_source = std::fs::read_to_string("web/sw.js").expect("web/sw.js must exist");
+    let assets_block = sw_source
+        .split("OFFLINE_ASSETS = [")
+        .nth(1)
+        .and_then(|rest| rest.split(']').next())
+        .expect("web/sw.js must define OFFLINE_ASSETS");
+    for line in assets_block.lines() {
+        let trimmed = line.trim().trim_end_matches(',').trim_matches('"');
+        if trimmed.starts_with("./") && trimmed != "./" {
+            let asset_path = format!("web/{}", &trimmed[2..]);
+            assert!(
+                std::path::Path::new(&asset_path).is_file(),
+                "missing PWA asset referenced by web/sw.js: {asset_path}"
+            );
+        }
+    }
+}
+
 
