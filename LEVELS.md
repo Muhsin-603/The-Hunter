@@ -9,7 +9,7 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
 | **Level 1** | `0` | `LEVEL 1` | `TargetRange` | `5` | `15.0s` | `3.0s` |
 | **Level 2** | `1` | `LEVEL 2` | `TargetRange` | `5` | `15.0s` | `3.0s` |
 | **Level 3** | `2` | `LEVEL 3` | `SeagullPoles` | `8` | `25.0s` | `3.0s` |
-| **Level 4** | `3` | `LEVEL 4` | `KnightSiege` | `INF` | `60.0s` | `3.0s` |
+| **Level 4** | `3` | `LEVEL 4` | `KnightSiege` | `30` | `60.0s` | `3.0s` |
 | **Level 5** | `4` | `LEVEL 5` | `KnightSummonerPair` | `INF` | `60.0s` | `3.0s` |
 
 ---
@@ -61,7 +61,7 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
 ---
 
 ## Level 4 — Knight Siege
-- **Mode:** `KnightSiege` | **Arrows:** `INF` (`max_arrows: 0`) | **Timer:** `60.0s`
+- **Mode:** `KnightSiege` | **Arrows:** `30` (`max_arrows: 30`) | **Timer:** `60.0s`
 - **Enemy:** Single armored knight marching right → left toward the archer (`KnightConfig`)
 - **Timing & movement:**
   - Spawns at `x = 23.5` (first at `0.4s`), walks left at `1.65`

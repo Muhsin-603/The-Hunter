@@ -23,7 +23,7 @@ All level definitions and tunables live in `src/levels.rs` (moved out of `src/en
 | `0` | `LEVEL 1` | `TargetRange` | `5` | `15.0s` | `3.0s` | Static target at `(16.0, 0.0, 1.5)`, rings `10/5/2`, sine wind (`base 0.0, 0.3`, `amp 0.4, 1.6`, `freq 0.7`) |
 | `1` | `LEVEL 2` | `TargetRange` | `5` | `15.0s` | `3.0s` | `Floating` target at `(16.0, 0.0, 2.2)`, `FloatingPatrol { speed: 0.9, amplitude_y: 0.65, amplitude_z: 1.05 }` |
 | `2` | `LEVEL 3` | `SeagullPoles` | `8` | `25.0s` | `3.0s` | 2 poles on `y = 0.0`, bidirectional seagulls spawning every `3.0s` |
-| `3` | `LEVEL 4` | `KnightSiege` | `INF` (`max_arrows: 0`) | `60.0s` | `3.0s` | Single armored knight marching right->left, 2 headshots to kill (1st pops helmet revealing bald/short-hair), shield/foot bounce + 1.0s stagger, 2.0s respawn delay |
+| `3` | `LEVEL 4` | `KnightSiege` | `30` (`max_arrows: 30`) | `60.0s` | `3.0s` | Single armored knight marching right->left, 2 headshots to kill (1st pops helmet revealing bald/short-hair), shield/foot bounce + 1.0s stagger, 2.0s respawn delay |
 | `4` | `LEVEL 5` | `KnightSummonerPair` | `INF` (`max_arrows: 0`) | `60.0s` | `3.0s` | Paired normal knight + praying knight: briefly kneels (`1.0s`) at `x=18.0` to summon circling seagull (`+10`, `5.0s` resummon only if seagull dies), then advances & attacks like a normal knight; seagull leaves only when praying knight dies; next pair `2.5s` after clear |
 
 ## Adding a New Level

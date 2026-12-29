@@ -407,11 +407,12 @@ impl GameState {
         self.pitch = (vertical_distance.atan2(ground_distance) + 0.11).clamp(-0.2, 0.75);
     }
 
+    pub fn has_unlimited_arrows(&self) -> bool {
+        self.config.max_arrows == 0
+    }
+
     pub fn has_arrow_available(&self) -> bool {
-        matches!(
-            self.config.mode,
-            LevelMode::KnightSiege | LevelMode::KnightSummonerPair
-        ) || self.arrows_left > 0
+        self.has_unlimited_arrows() || self.arrows_left > 0
     }
 
     pub fn start_charge(&mut self) {
@@ -438,10 +439,7 @@ impl GameState {
         {
             self.charging = false;
             self.recoil_timer = 0.28;
-            if !matches!(
-                self.config.mode,
-                LevelMode::KnightSiege | LevelMode::KnightSummonerPair
-            ) {
+            if !self.has_unlimited_arrows() {
                 self.arrows_left -= 1;
             }
             self.arrow_bouncing = false;
@@ -580,6 +578,10 @@ impl GameState {
                                     }
                                     self.knight = Some(knight);
                                     self.arrow = None;
+                                    if !self.has_unlimited_arrows() && self.arrows_left == 0 {
+                                        self.round_over = true;
+                                        self.menu_index = 0;
+                                    }
                                     return;
                                 }
                                 KnightHitZone::Shield => {
@@ -611,6 +613,10 @@ impl GameState {
                     }
                     self.arrow_bouncing = false;
                     self.arrow = None;
+                    if !self.has_unlimited_arrows() && self.arrows_left == 0 {
+                        self.round_over = true;
+                        self.menu_index = 0;
+                    }
                 } else {
                     self.arrow = Some(active_arrow);
                 }

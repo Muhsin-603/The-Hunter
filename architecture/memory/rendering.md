@@ -19,6 +19,7 @@ Pure rendering into a single pre-allocated ANSI `String` (flushed once per tick 
 - `HB_POLE_2` (`8x16`): grayscale wooden piling.
 - **Level 4 & 5 knights (`src/knight_sprites.rs`):** 18 sprites baked from `assets/knights/*.png` (`28x32` standing/walk/guard/kneel-pray, `38x32` strike) + `HB_KNIGHT_HELMET` (`10x8`). Armor/scarf grayscale; unhelmeted frames stamp sculpted warm-skin/brown-hair/dark-eye head overlays. Level 5 renders `praying_knight` behind the front knight and draws `Orbiting` seagulls with the flying flap animation.
 - `draw_color_halfblock_sprite_ex` also supports dithered gradient `fade_progress` (`0.0..=1.0`) for ground-only seagull vanishing, knight death, falling helmet, and archer death.
+- `MixedCanvas::draw_contact_shadow` renders height- and fade-aware dithered Braille elliptical ground shadows (dense core, soft rim, ordered dither) under archer, targets (floating target scales with `z`), poles, seagulls (scales with `z`), knights (widens during `Striking`), and `falling_helmet`.
 
 ## World, HUD & Sun-Clock
 - Separate sun removed; combined into `draw_round_clock` at top-center (`dot_x = dot_width/2`, `dot_y = 20`, `radius = 9.0`): dithered Braille halo, 8 radiating rays, bezel, clockwise-shrinking sector, sweeping hand, `{:>2}s` label below.
