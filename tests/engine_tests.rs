@@ -1308,7 +1308,7 @@ fn level_4_knight_strikes_archer_and_ends_game() {
     );
     assert!(knight.pos.x >= 5.0, "knight must stay clear of archer during strike");
 
-    for _ in 0..20 {
+    for _ in 0..24 {
         game_state.tick(0.1);
     }
     assert!(game_state.archer_dead);
@@ -1843,6 +1843,56 @@ fn level_4_killed_knight_falls_to_knees_and_splatter_follows_neck() {
         falling_splatter.origin.x
     );
     assert_eq!(falling_splatter.squirts_spawned, 3);
+}
+
+#[test]
+fn level_4_knight_kill_triggers_fixed_archer_head_splatter() {
+    let mut game_state = GameState::new(LevelConfig::level_4());
+    game_state.load_level_index(3);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(5.4, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::Bald,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Striking { timer: 0.05 },
+    });
+
+    // Strike completes and kills archer
+    game_state.tick(0.1);
+    assert!(game_state.archer_dead);
+    assert_eq!(
+        game_state.head_splatters.len(),
+        1,
+        "archer death should trigger the same 3-squirt blood fountain"
+    );
+    let initial_origin = game_state.head_splatters[0].origin;
+    assert_eq!(
+        game_state.head_splatters[0].anchor_motion,
+        the_hunter::engine::SplatterAnchorMotion::FixedPosition
+    );
+
+    let mut death_frame = String::new();
+    render_frame(&game_state, &mut death_frame);
+    assert!(
+        death_frame.contains("235;22;30"),
+        "expected bright-crimson blood fountain pixels on archer death"
+    );
+
+    // Origin must remain completely fixed (no falling animation for crouched archer)
+    for _ in 0..8 {
+        game_state.tick(0.05);
+    }
+    let after_origin = game_state.head_splatters[0].origin;
+    assert!(
+        (after_origin.x - initial_origin.x).abs() < 1e-4
+            && (after_origin.z - initial_origin.z).abs() < 1e-4,
+        "archer blood fountain origin must stay fixed (initial {:?}, after {:?})",
+        initial_origin,
+        after_origin
+    );
+    assert_eq!(game_state.head_splatters[0].squirts_spawned, 2);
 }
 
 

@@ -875,6 +875,8 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         grid,
     );
 
+    let archer_visual_fade = knight_visual_fade_after_splatter(game_state.archer_fade_progress);
+
     // Ground shadow under kneeling ranger
     canvas.draw_contact_shadow(
         ground_dot_x + 2,
@@ -882,7 +884,7 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         18,
         4,
         0.0,
-        game_state.archer_fade_progress,
+        archer_visual_fade,
     );
 
     // Half-block ranger sprite with olive-green hood color revealed and rest grayscale
@@ -893,13 +895,14 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         ArcherPose::Charging(_) => &sixel_sprites::HB_P_DRAW_2,
         ArcherPose::Release => &sixel_sprites::HB_P_DRAW_3,
     };
-    draw_color_halfblock_sprite_ex(
+    draw_color_halfblock_sprite_clipped(
         canvas,
         archer_column - 11 + shake_column_offset,
         archer_row - 8 + shake_row_offset,
         selected_player_frame,
         false,
-        game_state.archer_fade_progress,
+        archer_visual_fade,
+        if game_state.archer_dead { 7 } else { 0 },
     );
 
     // 3D Ballistic Trajectory Arc + Ground Shadow + Target-Lock Feedback

@@ -66,7 +66,7 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
 - **Timing & movement:**
   - Spawns at `x = 23.5` (first at `0.4s`), walks left at `1.65`
   - Respawns `2.0s` after the previous knight finishes vanishing (`1.55s` fall-to-knees & fade)
-  - Strikes at sword reach `x = 5.4` (`0.45s` windup), fades archer out (`0.8s`), and ends the round
+  - Strikes at sword reach `x = 5.4` (`0.45s` windup), fades archer out (`1.55s`), and ends the round
 - **Hitboxes (`x` half-width `0.9`) & combat:**
   - **Foot** (`z: 0.0–1.1`): Arrow bounces off (`BLOCKED!`, `+0`), knight staggers `1.0s`
   - **Shield** (`z: 1.1–4.5`): Arrow bounces off (`BLOCKED!`, `+0`), knight raises guard & staggers `1.0s`
