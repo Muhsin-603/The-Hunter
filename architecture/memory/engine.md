@@ -47,7 +47,7 @@ Pure simulation and projection. Zero `std::io`, zero `crossterm`. Uses angled 3/
 - All knight delays, movement speeds, spawn/strike distances, fade durations, and hitbox bounds come from `self.config.knight` (`KnightConfig` in `src/levels.rs`).
 - Single knight spawns off-screen right at `spawn_x` (`23.5`, first at `0.4s`, respawn `2.0s` after kill vanish). Walks left at `walk_speed` (`1.65`); strikes at sword reach `x <= strike_distance_x` (`5.4`, `0.45s` windup) then fades archer out over `0.8s` and sets `round_over = true`.
 - Variant hash uses `knight_spawn_count` only (frame-rate independent for native/WASM parity). Revealed head shown only when `!helmet_on`.
-- Unlimited arrows (`has_arrow_available()` checks `KnightSiege || arrows_left > 0`).
+- Limited/unlimited arrows: `has_unlimited_arrows()` returns `self.config.max_arrows == 0`; `has_arrow_available()` checks `has_unlimited_arrows() || arrows_left > 0`. Level 4 uses `30` arrows (ends round when `arrows_left == 0` after the last arrow resolves); Level 5 uses `0` (unlimited).
 - Hitboxes (`x` half-width `0.9`, `y = 0.0`): `Foot` (`0.0..1.1`), `Shield` (`1.1..4.5`), `Head` (`4.5..6.4`). Any hit staggers `1.0s`. `Shield`/`Foot` bounce arrow (`arrow_bouncing = true`, reversed `vel.x`). `Head` hit #1 pops `FallingHelmet` (`+10`); hit #2 kills (`+25`, `Vanishing`, `2.0s` respawn delay).
 
 ## Level 5 Knight Summoner Pair

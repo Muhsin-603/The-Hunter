@@ -942,10 +942,7 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     } else {
         "=="
     };
-    let arrows_label = if matches!(
-        game_state.config.mode,
-        LevelMode::KnightSiege | LevelMode::KnightSummonerPair
-    ) {
+    let arrows_label = if game_state.has_unlimited_arrows() {
         "INF".to_string()
     } else {
         format!("{}/{}", game_state.arrows_left, game_state.config.max_arrows)

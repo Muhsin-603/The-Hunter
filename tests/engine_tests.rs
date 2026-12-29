@@ -1120,8 +1120,9 @@ fn web_spacebar_and_settings_modal_guards_are_wired() {
 }
 
 #[test]
-fn level_4_knight_spawns_single_unit_and_allows_unlimited_arrows() {
+fn level_4_knight_spawns_single_unit_and_limits_arrows_to_thirty() {
     let level_4 = LevelConfig::level_4();
+    assert_eq!(level_4.max_arrows, 30);
     assert!((level_4.knight.respawn_interval_seconds - 2.0).abs() < 1e-4);
     assert!((level_4.knight.spawn_x - 23.5).abs() < 1e-4);
     assert!((level_4.knight.strike_distance_x - 5.4).abs() < 1e-4);
@@ -1129,14 +1130,24 @@ fn level_4_knight_spawns_single_unit_and_allows_unlimited_arrows() {
     let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
     assert_eq!(game_state.config.mode, LevelMode::KnightSiege);
+    assert_eq!(game_state.arrows_left, 30);
+    assert!(!game_state.has_unlimited_arrows());
     assert!((game_state.config.round_duration_seconds - 60.0).abs() < 1e-4);
 
-    // Unlimited arrows: charging & firing works even though max_arrows is 0
+    let mut initial_frame = String::new();
+    render_frame(&game_state, &mut initial_frame);
+    assert!(
+        initial_frame.contains("ARROWS:30/30"),
+        "expected Level 4 HUD to display ARROWS:30/30"
+    );
+
+    // Firing decrements arrow count
     game_state.start_charge();
     assert!(game_state.charging);
     game_state.power = 0.8;
     game_state.release_fire();
     assert!(game_state.arrow.is_some());
+    assert_eq!(game_state.arrows_left, 29);
     assert!(!game_state.round_over);
 
     // Spawns exactly one knight from the right
@@ -1147,6 +1158,25 @@ fn level_4_knight_spawns_single_unit_and_allows_unlimited_arrows() {
     let knight = game_state.knight.expect("first knight should spawn");
     assert!(knight.helmet_on);
     assert!(knight.pos.x > 22.0, "knight must walk in from off-screen right (got {})", knight.pos.x);
+
+    // When the final arrow misses and lands, the round ends and further charging is blocked
+    game_state.arrows_left = 1;
+    game_state.pitch = -0.15;
+    game_state.start_charge();
+    game_state.power = 0.3;
+    game_state.release_fire();
+    assert_eq!(game_state.arrows_left, 0);
+    for _ in 0..40 {
+        if game_state.arrow.is_none() {
+            break;
+        }
+        game_state.tick(0.05);
+    }
+    assert!(game_state.arrow.is_none());
+    assert!(game_state.round_over);
+    assert!(!game_state.has_arrow_available());
+    game_state.start_charge();
+    assert!(!game_state.charging);
 }
 
 #[test]

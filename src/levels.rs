@@ -244,11 +244,11 @@ impl LevelConfig {
         config.round_duration_seconds = 25.0;
         config
     }
-    /// Level 4 setup: armored knights march right-to-left, 2 headshots to kill, unlimited arrows, 60s timer.
+    /// Level 4 setup: armored knights march right-to-left, 2 headshots to kill, 30 arrows, 60s timer.
     pub fn level_4() -> Self {
         let mut config = Self::level_1();
         config.mode = LevelMode::KnightSiege;
-        config.max_arrows = 0; // Unlimited arrows in KnightSiege
+        config.max_arrows = 30;
         config.round_duration_seconds = 60.0;
         config.knight = KnightConfig {
             spawn_x: 23.5,
