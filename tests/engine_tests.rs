@@ -1265,8 +1265,8 @@ fn level_4_headshots_pop_helmet_then_kill_and_respawn_after_delay() {
     assert_eq!(game_state.score, 35);
     assert!((game_state.knight_spawn_timer - 2.0).abs() < 0.05);
 
-    // Finish vanish (~0.75s); new knight should still be waiting briefly
-    for _ in 0..16 {
+    // Finish vanish (~1.55s); new knight should still be waiting briefly
+    for _ in 0..32 {
         game_state.tick(0.05);
     }
     assert!(game_state.knight.is_none(), "knight should wait 2.0s after vanish");
@@ -1524,8 +1524,8 @@ fn level_5_killing_normal_knight_keeps_seagull_orbiting_and_praying_knight_attac
         "orbiting seagull must stay when only the front normal knight dies"
     );
 
-    // Wait for front knight vanish to complete; praying knight keeps advancing with seagull still orbiting
-    for _ in 0..20 {
+    // Wait for front knight vanish (~1.55s) to complete; praying knight keeps advancing with seagull still orbiting
+    for _ in 0..32 {
         game_state.tick(0.05);
     }
     assert!(game_state.knight.is_none());
@@ -1662,8 +1662,8 @@ fn level_5_pair_respawns_after_2_5s_and_renders_praying_sprite() {
         "pair respawn timer should default to 2.5s"
     );
 
-    // Finish vanish and wait 2.5s for next pair
-    for _ in 0..72 {
+    // Finish vanish (~1.55s) and wait 2.5s for next pair
+    for _ in 0..88 {
         game_state.tick(0.05);
     }
     assert!(game_state.knight.is_some(), "next front knight should spawn after 2.5s");
@@ -1778,29 +1778,71 @@ fn level_4_second_headshot_removes_head_and_triggers_three_squirt_fountain() {
         "expected aggressive bright-crimson fountain jet pixels"
     );
 
-    // Advance past squirt #2 (0.18s) -> particle count grows
-    for _ in 0..4 {
+    // Advance past squirt #2 (0.35s) -> particle count grows
+    for _ in 0..8 {
         game_state.tick(0.05);
     }
     assert_eq!(game_state.head_splatters[0].squirts_spawned, 2);
     assert!(game_state.head_splatters[0].particles.len() > first_squirt_particles);
     let second_squirt_particles = game_state.head_splatters[0].particles.len();
 
-    // Advance past squirt #3 (0.38s) -> all 3 squirts fired
-    for _ in 0..4 {
+    // Advance past squirt #3 (0.72s) -> all 3 squirts fired
+    for _ in 0..8 {
         game_state.tick(0.05);
     }
     assert_eq!(game_state.head_splatters[0].squirts_spawned, 3);
     assert!(game_state.head_splatters[0].particles.len() > second_squirt_particles);
 
-    // After fountain duration finishes, splatter clears cleanly
-    for _ in 0..20 {
+    // After fountain duration finishes (1.65s), splatter clears cleanly
+    for _ in 0..24 {
         game_state.tick(0.05);
     }
     assert!(
         game_state.head_splatters.is_empty(),
         "blood fountain should expire after its animation duration"
     );
+}
+
+#[test]
+fn level_4_killed_knight_falls_to_knees_and_splatter_follows_neck() {
+    let mut game_state = GameState::new(LevelConfig::level_4());
+    game_state.load_level_index(3);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(12.0, 0.0, 0.0),
+        helmet_on: false,
+        hair_variant: KnightHairVariant::Bald,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+
+    // Lethal 2nd headshot
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    let initial_origin = game_state.head_splatters[0].origin;
+
+    // Advance into the slow double-knee defeat collapse (~0.80s)
+    for _ in 0..16 {
+        game_state.tick(0.05);
+    }
+    let falling_splatter = &game_state.head_splatters[0];
+    assert!(
+        falling_splatter.origin.z < initial_origin.z - 0.8,
+        "blood fountain origin should drop down as knight falls to knees (was {}, now {})",
+        initial_origin.z,
+        falling_splatter.origin.z
+    );
+    assert!(
+        falling_splatter.origin.x < initial_origin.x,
+        "blood fountain origin should shift forward toward archer as knight falls (was {}, now {})",
+        initial_origin.x,
+        falling_splatter.origin.x
+    );
+    assert_eq!(falling_splatter.squirts_spawned, 3);
 }
 
 

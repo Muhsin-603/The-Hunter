@@ -176,12 +176,23 @@ pub struct SplatterParticle {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeadSplatter {
+    pub start_origin: Vec3,
     pub origin: Vec3,
     pub elapsed_seconds: f32,
     pub duration_seconds: f32,
+    pub vanish_duration_seconds: f32,
+    pub already_kneeling: bool,
     pub squirts_spawned: u32,
     pub seed: u32,
     pub particles: Vec<SplatterParticle>,
+}
+
+/// Normalized forward fall-to-knees collapse progress (`0.0..=1.0`) during knight `Vanishing`.
+pub fn knight_fall_to_knees_progress(vanish_fade_progress: f32) -> f32 {
+    const FALL_START_PROGRESS: f32 = 0.18;
+    const FALL_END_PROGRESS: f32 = 0.56;
+    ((vanish_fade_progress - FALL_START_PROGRESS) / (FALL_END_PROGRESS - FALL_START_PROGRESS))
+        .clamp(0.0, 1.0)
 }
 
 #[derive(Debug, Clone)]
@@ -594,6 +605,7 @@ impl GameState {
                                         self.spawn_head_splatter(
                                             Vec3::new(knight.pos.x, knight.pos.y, 4.9),
                                             self.knight_spawn_count,
+                                            false,
                                         );
                                         self.score += 25;
                                         self.last_hit = Some(25);
@@ -1200,15 +1212,18 @@ impl GameState {
         }
     }
 
-    fn spawn_head_splatter(&mut self, origin: Vec3, seed: u32) {
+    fn spawn_head_splatter(&mut self, origin: Vec3, seed: u32, already_kneeling: bool) {
         let burst_seed = seed.wrapping_add(self.head_splatters.len() as u32 * 97);
         let mut particles = Vec::with_capacity(35);
         Self::append_blood_fountain_squirt(origin, burst_seed, 0, &mut particles);
 
         self.head_splatters.push(HeadSplatter {
+            start_origin: origin,
             origin,
             elapsed_seconds: 0.0,
-            duration_seconds: 0.95,
+            duration_seconds: 1.65,
+            vanish_duration_seconds: self.config.knight.vanish_duration_seconds.max(0.05),
+            already_kneeling,
             squirts_spawned: 1,
             seed: burst_seed,
             particles,
@@ -1217,9 +1232,23 @@ impl GameState {
 
     fn update_head_splatters(&mut self, delta_seconds: f32) {
         let gravity = self.config.gravity;
-        let squirt_trigger_times = [0.0_f32, 0.18, 0.38];
+        let squirt_trigger_times = [0.0_f32, 0.35, 0.72];
         for splatter in &mut self.head_splatters {
             splatter.elapsed_seconds += delta_seconds;
+            let vanish_progress =
+                (splatter.elapsed_seconds / splatter.vanish_duration_seconds.max(0.05))
+                    .clamp(0.0, 1.0);
+            let fall_progress = knight_fall_to_knees_progress(vanish_progress);
+            let (forward_shift_x, drop_height_z) = if splatter.already_kneeling {
+                (0.28 * fall_progress, 0.45 * fall_progress)
+            } else {
+                (0.55 * fall_progress, 2.0 * fall_progress)
+            };
+            splatter.origin = Vec3::new(
+                splatter.start_origin.x - forward_shift_x,
+                splatter.start_origin.y,
+                (splatter.start_origin.z - drop_height_z).max(1.2),
+            );
             while (splatter.squirts_spawned as usize) < squirt_trigger_times.len()
                 && splatter.elapsed_seconds >= squirt_trigger_times[splatter.squirts_spawned as usize]
             {
@@ -1411,6 +1440,7 @@ impl GameState {
                     self.spawn_head_splatter(
                         Vec3::new(knight.pos.x, knight.pos.y, helmet_pop_height_z - 0.5),
                         self.knight_spawn_count,
+                        helmet_pop_height_z < 5.0,
                     );
                     self.score += 25;
                     self.last_hit = Some(25);
