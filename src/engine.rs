@@ -127,6 +127,7 @@ const SEAGULL_WAIT_DURATION_SECONDS: f32 = 1.0;
 const SEAGULL_TRANSITION_SECONDS: f32 = 0.35;
 const SEAGULL_FLIGHT_SPEED: f32 = 5.4;
 const SEAGULL_VANISH_DURATION_SECONDS: f32 = 0.9;
+const HELMET_POP_MIN_POWER: f32 = 0.99;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KnightHairVariant {
@@ -233,6 +234,7 @@ pub struct GameState {
     pub falling_helmet: Option<FallingHelmet>,
     pub head_splatters: Vec<HeadSplatter>,
     pub arrow_bouncing: bool,
+    pub arrow_launched_at_max_power: bool,
     pub archer_dead: bool,
     pub archer_fade_progress: f32,
     pub time: f32,
@@ -289,6 +291,7 @@ impl GameState {
             falling_helmet: None,
             head_splatters: Vec::new(),
             arrow_bouncing: false,
+            arrow_launched_at_max_power: false,
             archer_dead: false,
             archer_fade_progress: 0.0,
             time: 0.0,
@@ -480,6 +483,7 @@ impl GameState {
                 self.arrows_left -= 1;
             }
             self.arrow_bouncing = false;
+            self.arrow_launched_at_max_power = self.power >= HELMET_POP_MIN_POWER;
             self.last_hit = None;
             self.trail.clear();
             let initial_velocity =
@@ -585,64 +589,32 @@ impl GameState {
             if self.config.mode == LevelMode::KnightSiege {
                 if !self.arrow_bouncing {
                     if let Some(mut knight) = self.knight {
+                        let knight_config = self.config.knight;
                         if let Some(hit_zone) = score_knight_hit(
                             previous_position,
                             active_arrow.pos,
                             &knight,
-                            &self.config.knight,
+                            &knight_config,
                         ) {
-                            knight.phase = KnightPhase::Staggered {
-                                timer: self.config.knight.stagger_duration_seconds,
-                            };
-                            match hit_zone {
-                                KnightHitZone::Head => {
-                                    if knight.helmet_on {
-                                        knight.helmet_on = false;
-                                        self.falling_helmet = Some(FallingHelmet {
-                                            pos: Vec3::new(knight.pos.x, 0.0, 5.4),
-                                            vel: Vec3::new(1.6, 0.0, 3.8),
-                                            fade_progress: 0.0,
-                                        });
-                                        self.score += 10;
-                                        self.last_hit = Some(10);
-                                    } else {
-                                        knight.phase = KnightPhase::Vanishing {
-                                            fade_progress: 0.0,
-                                        };
-                                        self.spawn_head_splatter(
-                                            Vec3::new(knight.pos.x, knight.pos.y, 4.9),
-                                            self.knight_spawn_count,
-                                            SplatterAnchorMotion::StandingFallToKnees,
-                                        );
-                                        self.score += 25;
-                                        self.last_hit = Some(25);
-                                        self.knight_spawn_timer =
-                                            self.config.knight.respawn_interval_seconds;
-                                    }
-                                    self.knight = Some(knight);
-                                    self.arrow = None;
-                                    if !self.has_unlimited_arrows() && self.arrows_left == 0 {
-                                        self.round_over = true;
-                                        self.menu_index = 0;
-                                    }
-                                    return;
+                            let (arrow_consumed, killed) = self.apply_knight_arrow_hit(
+                                &mut knight,
+                                hit_zone,
+                                &mut active_arrow,
+                                knight_config.head_top_z - 1.0,
+                            );
+                            if killed {
+                                self.knight_spawn_timer =
+                                    self.config.knight.respawn_interval_seconds;
+                            }
+                            self.knight = Some(knight);
+                            if arrow_consumed {
+                                self.arrow_launched_at_max_power = false;
+                                self.arrow = None;
+                                if !self.has_unlimited_arrows() && self.arrows_left == 0 {
+                                    self.round_over = true;
+                                    self.menu_index = 0;
                                 }
-                                KnightHitZone::Shield => {
-                                    knight.guard_active = true;
-                                    knight.guard_timer = 0.6;
-                                    self.knight = Some(knight);
-                                    self.last_hit = Some(0);
-                                    self.arrow_bouncing = true;
-                                    active_arrow.vel.x = -active_arrow.vel.x.abs() * 0.35;
-                                    active_arrow.vel.z = 1.6;
-                                }
-                                KnightHitZone::Foot => {
-                                    self.knight = Some(knight);
-                                    self.last_hit = Some(0);
-                                    self.arrow_bouncing = true;
-                                    active_arrow.vel.x = -active_arrow.vel.x.abs() * 0.35;
-                                    active_arrow.vel.z = 2.8;
-                                }
+                                return;
                             }
                         }
                     }
@@ -655,6 +627,7 @@ impl GameState {
                         self.last_hit = Some(0);
                     }
                     self.arrow_bouncing = false;
+                    self.arrow_launched_at_max_power = false;
                     self.arrow = None;
                     if !self.has_unlimited_arrows() && self.arrows_left == 0 {
                         self.round_over = true;
@@ -840,7 +813,13 @@ impl GameState {
                         &self.config.knight,
                     ) {
                         let preview_points = match hit_zone {
-                            KnightHitZone::Head if knight.helmet_on => 10,
+                            KnightHitZone::Head if knight.helmet_on => {
+                                if preview_power >= HELMET_POP_MIN_POWER {
+                                    10
+                                } else {
+                                    0
+                                }
+                            }
                             KnightHitZone::Head => 25,
                             KnightHitZone::Shield | KnightHitZone::Foot => 0,
                         };
@@ -870,7 +849,13 @@ impl GameState {
                         &self.config.knight,
                     ) {
                         let preview_points = match hit_zone {
-                            KnightHitZone::Head if knight.helmet_on => 10,
+                            KnightHitZone::Head if knight.helmet_on => {
+                                if preview_power >= HELMET_POP_MIN_POWER {
+                                    10
+                                } else {
+                                    0
+                                }
+                            }
                             KnightHitZone::Head => 25,
                             KnightHitZone::Shield | KnightHitZone::Foot => 0,
                         };
@@ -891,7 +876,13 @@ impl GameState {
                         &summoner_config,
                     ) {
                         let preview_points = match hit_zone {
-                            KnightHitZone::Head if summoner.helmet_on => 10,
+                            KnightHitZone::Head if summoner.helmet_on => {
+                                if preview_power >= HELMET_POP_MIN_POWER {
+                                    10
+                                } else {
+                                    0
+                                }
+                            }
                             KnightHitZone::Head => 25,
                             KnightHitZone::Shield | KnightHitZone::Foot => 0,
                         };
@@ -1465,15 +1456,23 @@ impl GameState {
         match hit_zone {
             KnightHitZone::Head => {
                 if knight.helmet_on {
-                    knight.helmet_on = false;
-                    self.falling_helmet = Some(FallingHelmet {
-                        pos: Vec3::new(knight.pos.x, 0.0, helmet_pop_height_z),
-                        vel: Vec3::new(1.6, 0.0, 3.8),
-                        fade_progress: 0.0,
-                    });
-                    self.score += 10;
-                    self.last_hit = Some(10);
-                    (true, false)
+                    if self.arrow_launched_at_max_power {
+                        knight.helmet_on = false;
+                        self.falling_helmet = Some(FallingHelmet {
+                            pos: Vec3::new(knight.pos.x, 0.0, helmet_pop_height_z),
+                            vel: Vec3::new(1.6, 0.0, 3.8),
+                            fade_progress: 0.0,
+                        });
+                        self.score += 10;
+                        self.last_hit = Some(10);
+                        (true, false)
+                    } else {
+                        self.last_hit = Some(0);
+                        self.arrow_bouncing = true;
+                        active_arrow.vel.x = -active_arrow.vel.x.abs() * 0.35;
+                        active_arrow.vel.z = 2.2;
+                        (false, false)
+                    }
                 } else {
                     knight.phase = KnightPhase::Vanishing { fade_progress: 0.0 };
                     self.spawn_head_splatter(

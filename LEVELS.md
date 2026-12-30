@@ -71,8 +71,8 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
   - **Foot** (`z: 0.0–1.1`): Arrow bounces off (`BLOCKED!`, `+0`), knight staggers `1.0s`
   - **Shield** (`z: 1.1–4.5`): Arrow bounces off (`BLOCKED!`, `+0`), knight raises guard & staggers `1.0s`
   - **Head** (`z: 4.5–6.4`):
-    - Hit #1: Pops helmet off (**`+10`**), reveals bald or short-hair head, staggers `1.0s`
-    - Hit #2: Kills knight (**`+25`**), vanishes, starts `2.0s` respawn timer
+    - Hit #1 (helmet on): **Must be at max draw power** (`100%`) to pop the helmet off (**`+10`**), revealing bald or short-hair head and staggering `1.0s`. Lower-power hits bounce off the helmet (`BLOCKED!`, `+0`) and stagger `1.0s`.
+    - Hit #2 (bare head): **Any draw power** kills the knight (**`+25`**), vanishes, and starts the `2.0s` respawn timer.
 
 ---
 

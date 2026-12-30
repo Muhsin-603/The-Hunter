@@ -1253,11 +1253,12 @@ fn level_4_headshots_pop_helmet_then_kill_and_respawn_after_delay() {
         phase: KnightPhase::Walking,
     });
 
-    // First headshot pops helmet & spawns falling helmet animation, knight staggers
+    // First headshot (max power) pops helmet & spawns falling helmet animation, knight staggers
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(11.0, 0.0, 5.4),
         vel: Vec3::new(25.0, 0.0, 0.0),
     });
+    game_state.arrow_launched_at_max_power = true;
     game_state.tick(0.05);
     let knight = game_state.knight.expect("knight survives first headshot");
     assert!(!knight.helmet_on);
@@ -1265,11 +1266,12 @@ fn level_4_headshots_pop_helmet_then_kill_and_respawn_after_delay() {
     assert!(matches!(knight.phase, KnightPhase::Staggered { .. }));
     assert_eq!(game_state.score, 10);
 
-    // Second headshot kills knight (enters Vanishing) and sets 2.0s respawn timer
+    // Second headshot (any power) kills bare-headed knight (enters Vanishing) and sets 2.0s respawn timer
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(11.0, 0.0, 5.4),
         vel: Vec3::new(25.0, 0.0, 0.0),
     });
+    game_state.arrow_launched_at_max_power = false;
     game_state.tick(0.05);
     let knight = game_state.knight.expect("knight should briefly vanish");
     assert!(matches!(knight.phase, KnightPhase::Vanishing { .. }));
@@ -1587,21 +1589,23 @@ fn level_5_killing_praying_knight_stops_summoning_and_releases_seagull() {
         phase: SeagullPhase::Orbiting,
     });
 
-    // Kneeling headshot #1 pops helmet (uses lower kneeling head hitbox)
+    // Kneeling headshot #1 (max power) pops helmet (uses lower kneeling head hitbox)
     let kneeling_head_z = (level_5.pair.praying_shield_top_z + level_5.pair.praying_head_top_z) * 0.5;
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(17.0, 0.0, kneeling_head_z),
         vel: Vec3::new(25.0, 0.0, 0.0),
     });
+    game_state.arrow_launched_at_max_power = true;
     game_state.tick(0.05);
     assert!(!game_state.praying_knight.unwrap().helmet_on);
     assert_eq!(game_state.score, 10);
 
-    // Kneeling headshot #2 kills praying knight & releases active seagull
+    // Kneeling headshot #2 (any power) kills praying knight & releases active seagull
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(17.0, 0.0, kneeling_head_z),
         vel: Vec3::new(25.0, 0.0, 0.0),
     });
+    game_state.arrow_launched_at_max_power = false;
     game_state.tick(0.05);
     assert_eq!(game_state.score, 35);
     assert!(
@@ -1750,11 +1754,12 @@ fn level_4_second_headshot_removes_head_and_triggers_three_squirt_fountain() {
         phase: KnightPhase::Walking,
     });
 
-    // First headshot only pops the helmet — no blood fountain yet, head is visible
+    // First headshot (max power) only pops the helmet — no blood fountain yet, head is visible
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(11.0, 0.0, 5.4),
         vel: Vec3::new(25.0, 0.0, 0.0),
     });
+    game_state.arrow_launched_at_max_power = true;
     game_state.tick(0.05);
     assert!(
         game_state.head_splatters.is_empty(),
@@ -1992,5 +1997,96 @@ fn deploy_pages_workflow_separates_upload_and_deploy_jobs() {
         }
     }
 }
+
+#[test]
+fn helmet_only_pops_at_max_power_and_bare_head_kills_at_any_power() {
+    let level_4 = LevelConfig::level_4();
+    let mut game_state = GameState::new(level_4);
+    game_state.load_level_index(3);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(12.0, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::Bald,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+
+    // Sub-max power headshot bounces off helmet without popping it
+    game_state.charging = true;
+    game_state.power = 0.75;
+    game_state.release_fire();
+    assert!(!game_state.arrow_launched_at_max_power);
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(22.5, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    let knight = game_state.knight.expect("knight stays alive");
+    assert!(knight.helmet_on, "helmet must stay on when hit below max power");
+    assert!(game_state.falling_helmet.is_none());
+    assert!(game_state.arrow_bouncing, "sub-max headshot should bounce off helmet");
+    assert_eq!(game_state.last_hit, Some(0));
+    assert_eq!(game_state.score, 0);
+    assert!(matches!(knight.phase, KnightPhase::Staggered { .. }));
+
+    // Clear bouncing arrow, then fire at max power -> helmet pops off
+    game_state.arrow = None;
+    game_state.arrow_bouncing = false;
+    game_state.charging = true;
+    game_state.power = 1.0;
+    game_state.release_fire();
+    assert!(game_state.arrow_launched_at_max_power);
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(30.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    let knight = game_state.knight.expect("knight survives helmet pop");
+    assert!(!knight.helmet_on, "helmet must pop off when hit at max power");
+    assert!(game_state.falling_helmet.is_some());
+    assert_eq!(game_state.score, 10);
+    assert_eq!(game_state.last_hit, Some(10));
+
+    // Bare head hit at low power still kills knight
+    game_state.charging = true;
+    game_state.power = 0.25;
+    game_state.release_fire();
+    assert!(!game_state.arrow_launched_at_max_power);
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(7.5, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    let knight = game_state.knight.expect("knight should enter vanishing");
+    assert!(matches!(knight.phase, KnightPhase::Vanishing { .. }));
+    assert_eq!(game_state.score, 35);
+    assert_eq!(game_state.last_hit, Some(25));
+
+    // Trajectory preview shows 0 for sub-max helmeted head hit and 10 for max power
+    game_state.load_level_index(3);
+    game_state.knight = Some(Knight {
+        pos: Vec3::new(12.0, 0.0, 0.0),
+        helmet_on: true,
+        hair_variant: KnightHairVariant::ShortHair,
+        guard_active: false,
+        guard_timer: 0.0,
+        anim_time: 0.0,
+        phase: KnightPhase::Walking,
+    });
+    game_state.yaw = 0.0;
+    game_state.pitch = 0.42;
+    game_state.charging = true;
+    game_state.power = 0.75;
+    if let (_, Some((preview_points, _)), _) = game_state.preview_trajectory_with_hit(42) {
+        assert_eq!(preview_points, 0, "sub-max helmeted headshot previews 0");
+    }
+    game_state.power = 1.0;
+    if let (_, Some((preview_points, _)), _) = game_state.preview_trajectory_with_hit(42) {
+        assert_eq!(preview_points, 10, "max-power helmeted headshot previews 10");
+    }
+}
+
 
 
