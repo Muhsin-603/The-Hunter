@@ -20,4 +20,4 @@
 - On web, `[ QUIT ]` returns to Main Menu (browsers block closing tabs).
 - **Single-menu rule:** `wasm_render_frame()` passes `draw_modals = false` to `render_frame_with_modals` so ASCII Pause/Round Over boxes never appear behind HTML overlays.
 - **Timer & key guard:** `web/index.html` calls `exports.wasm_tick(deltaSeconds)` only when `isGameStarted && !isPausedOpen && !isSettingsOpen && !isMoveModeActive`, short-circuits `keydown` when `isSettingsOpen || isMoveModeActive` (`Esc` closes modal), and uses `exports.wasm_start_charge()` on Spacebar so aim is preserved.
-- Mobile web: landscape-only PWA with bottom-left pull-to-aim/charge joystick; direct canvas tap aims directly.
+- Mobile web: landscape-only PWA with bottom-left pull-to-aim/charge joystick; direct canvas tap aims directly. Includes top-right fullscreen button (`⛶`) and `Fullscreen` toggle in Settings (auto-enters fullscreen + landscape orientation lock on `[ START ]` / level selection; hidden when Fullscreen API is unavailable).

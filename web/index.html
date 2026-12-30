@@ -461,6 +461,7 @@
     <canvas id="game-canvas"></canvas>
 
     <div id="top-buttons">
+      <button id="fullscreen-button" class="icon-button" type="button" aria-label="Enter fullscreen" title="Fullscreen">&#x26F6;</button>
       <button id="settings-button" class="icon-button" type="button" aria-label="Controls settings">&#9881;</button>
       <button id="pause-button" class="icon-button" type="button" aria-label="Pause game">II</button>
     </div>
@@ -556,6 +557,14 @@
           <label class="settings-label" for="joystick-visible-toggle">Show Joystick</label>
           <label class="toggle-switch">
             <input id="joystick-visible-toggle" type="checkbox">
+            <span class="toggle-track"></span>
+          </label>
+        </div>
+
+        <div id="fullscreen-settings-row" class="settings-row">
+          <label class="settings-label" for="fullscreen-toggle">Fullscreen</label>
+          <label class="toggle-switch">
+            <input id="fullscreen-toggle" type="checkbox">
             <span class="toggle-track"></span>
           </label>
         </div>
@@ -772,6 +781,9 @@
       const level5Button = document.getElementById("level-5-button");
       const levelBackButton = document.getElementById("level-back-button");
       const topButtons = document.getElementById("top-buttons");
+      const fullscreenButton = document.getElementById("fullscreen-button");
+      const fullscreenSettingsRow = document.getElementById("fullscreen-settings-row");
+      const fullscreenToggle = document.getElementById("fullscreen-toggle");
       const settingsButton = document.getElementById("settings-button");
       const pauseButton = document.getElementById("pause-button");
       const pauseBackdrop = document.getElementById("pause-backdrop");
@@ -944,9 +956,99 @@
         joystickKnob.style.transform = "translate(0px, 0px)";
       }
 
+      function isFullscreenSupported() {
+        const rootElement = document.documentElement;
+        return Boolean(
+          rootElement.requestFullscreen ||
+          rootElement.webkitRequestFullscreen ||
+          document.fullscreenEnabled ||
+          document.webkitFullscreenEnabled
+        );
+      }
+
+      function isCurrentlyFullscreen() {
+        return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      }
+
+      function lockLandscapeOrientation() {
+        if (screen.orientation && typeof screen.orientation.lock === "function") {
+          screen.orientation.lock("landscape").catch(() => {});
+        }
+      }
+
+      function enterFullscreen() {
+        if (!isFullscreenSupported() || isCurrentlyFullscreen()) {
+          lockLandscapeOrientation();
+          return;
+        }
+        const rootElement = document.documentElement;
+        const requestPromise = rootElement.requestFullscreen
+          ? rootElement.requestFullscreen()
+          : rootElement.webkitRequestFullscreen
+            ? rootElement.webkitRequestFullscreen()
+            : null;
+        if (requestPromise && typeof requestPromise.then === "function") {
+          requestPromise.then(lockLandscapeOrientation).catch(() => {});
+        } else {
+          lockLandscapeOrientation();
+        }
+      }
+
+      function exitFullscreen() {
+        if (screen.orientation && typeof screen.orientation.unlock === "function") {
+          try {
+            screen.orientation.unlock();
+          } catch (_) {}
+        }
+        if (document.exitFullscreen && document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else if (document.webkitExitFullscreen && document.webkitFullscreenElement) {
+          document.webkitExitFullscreen();
+        }
+      }
+
+      function toggleFullscreen() {
+        if (isCurrentlyFullscreen()) {
+          exitFullscreen();
+        } else {
+          enterFullscreen();
+        }
+      }
+
+      function syncFullscreenUi() {
+        const supported = isFullscreenSupported();
+        const active = isCurrentlyFullscreen();
+        fullscreenButton.style.display = supported ? "flex" : "none";
+        fullscreenSettingsRow.style.display = supported ? "flex" : "none";
+        fullscreenToggle.checked = active;
+        fullscreenButton.textContent = active ? "\u2715" : "\u26F6";
+        fullscreenButton.setAttribute(
+          "aria-label",
+          active ? "Exit fullscreen" : "Enter fullscreen"
+        );
+        fullscreenButton.title = active ? "Exit Fullscreen" : "Fullscreen";
+      }
+
+      fullscreenButton.addEventListener("click", () => {
+        toggleFullscreen();
+      });
+
+      fullscreenToggle.addEventListener("change", () => {
+        if (fullscreenToggle.checked) {
+          enterFullscreen();
+        } else {
+          exitFullscreen();
+        }
+      });
+
+      document.addEventListener("fullscreenchange", syncFullscreenUi);
+      document.addEventListener("webkitfullscreenchange", syncFullscreenUi);
+      syncFullscreenUi();
+
       applyJoystickLayout();
 
       startGameButton.addEventListener("click", () => {
+        enterFullscreen();
         isLevelSelectOpen = true;
         levelSelectSelectedIndex = 0;
         updateLevelSelectSelection();
@@ -956,6 +1058,7 @@
       });
 
       level1Button.addEventListener("click", () => {
+        enterFullscreen();
         isLevelSelectOpen = false;
         isGameStarted = true;
         isSettingsOpen = false;
@@ -965,6 +1068,7 @@
       });
 
       level2Button.addEventListener("click", () => {
+        enterFullscreen();
         isLevelSelectOpen = false;
         isGameStarted = true;
         isSettingsOpen = false;
@@ -974,6 +1078,7 @@
       });
 
       level3Button.addEventListener("click", () => {
+        enterFullscreen();
         isLevelSelectOpen = false;
         isGameStarted = true;
         isSettingsOpen = false;
@@ -983,6 +1088,7 @@
       });
 
       level4Button.addEventListener("click", () => {
+        enterFullscreen();
         isLevelSelectOpen = false;
         isGameStarted = true;
         isSettingsOpen = false;
@@ -992,6 +1098,7 @@
       });
 
       level5Button.addEventListener("click", () => {
+        enterFullscreen();
         isLevelSelectOpen = false;
         isGameStarted = true;
         isSettingsOpen = false;
