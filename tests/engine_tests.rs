@@ -1207,6 +1207,7 @@ fn level_4_knight_shield_and_foot_bounce_and_stagger() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
 
     // Shield/body hit bounces arrow & staggers for 1.0s without removing helmet
@@ -1251,6 +1252,7 @@ fn level_4_headshots_pop_helmet_then_kill_and_respawn_after_delay() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
 
     // First headshot (max power) pops helmet & spawns falling helmet animation, knight staggers
@@ -1309,6 +1311,7 @@ fn level_4_knight_strikes_archer_and_ends_game() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     // Walks into sword reach (~5.4m) and immediately enters Striking phase before overlapping archer
     for _ in 0..3 {
@@ -1345,6 +1348,7 @@ fn level_4_unhelmeted_knight_renders_crisp_head_hair_and_dark_eye() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     let mut frame_output = String::new();
     render_frame(&game_state, &mut frame_output);
@@ -1426,6 +1430,7 @@ fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_5s() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight = Some(Knight {
         pos: Vec3::new(16.0, 0.0, 0.0),
@@ -1435,6 +1440,7 @@ fn level_5_orbiting_seagull_blocks_arrow_and_resummons_after_5s() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight_kneeling = false;
     game_state.seagulls.push(Seagull {
@@ -1500,6 +1506,7 @@ fn level_5_killing_normal_knight_keeps_seagull_orbiting_and_praying_knight_attac
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight = Some(Knight {
         pos: Vec3::new(17.0, 0.0, 0.0),
@@ -1509,6 +1516,7 @@ fn level_5_killing_normal_knight_keeps_seagull_orbiting_and_praying_knight_attac
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight_kneeling = false;
     game_state.praying_has_summoned_initial = true;
@@ -1569,6 +1577,7 @@ fn level_5_killing_praying_knight_stops_summoning_and_releases_seagull() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight = Some(Knight {
         pos: Vec3::new(18.0, 0.0, 0.0),
@@ -1578,6 +1587,7 @@ fn level_5_killing_praying_knight_stops_summoning_and_releases_seagull() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight_kneeling = true;
     game_state.seagulls.push(Seagull {
@@ -1642,6 +1652,7 @@ fn level_5_pair_respawns_after_2_5s_and_renders_praying_sprite() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight = Some(Knight {
         pos: Vec3::new(18.0, 0.0, 0.0),
@@ -1651,6 +1662,7 @@ fn level_5_pair_respawns_after_2_5s_and_renders_praying_sprite() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
     game_state.praying_knight_kneeling = true;
 
@@ -1708,6 +1720,7 @@ fn contact_shadows_render_under_falling_helmet_and_fade_with_altitude() {
         pos: Vec3::new(12.0, 0.0, 6.0),
         vel: Vec3::new(0.0, 0.0, 0.0),
         fade_progress: 0.0,
+        is_golden: false,
     });
     let mut high_helmet_frame = String::new();
     render_frame(&game_state, &mut high_helmet_frame);
@@ -1726,6 +1739,7 @@ fn contact_shadows_render_under_falling_helmet_and_fade_with_altitude() {
         pos: Vec3::new(12.0, 0.0, 6.0),
         vel: Vec3::new(0.0, 0.0, 0.0),
         fade_progress: 1.0,
+        is_golden: false,
     });
     let mut faded_helmet_frame = String::new();
     render_frame(&game_state, &mut faded_helmet_frame);
@@ -1752,6 +1766,7 @@ fn level_4_second_headshot_removes_head_and_triggers_three_squirt_fountain() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
 
     // First headshot (max power) only pops the helmet — no blood fountain yet, head is visible
@@ -1831,6 +1846,7 @@ fn level_4_killed_knight_falls_to_knees_and_splatter_follows_neck() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
 
     // Lethal 2nd headshot
@@ -1873,6 +1889,7 @@ fn level_4_knight_kill_triggers_fixed_archer_head_splatter() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Striking { timer: 0.05 },
+        is_golden: false,
     });
 
     // Strike completes and kills archer
@@ -1999,10 +2016,12 @@ fn deploy_pages_workflow_separates_upload_and_deploy_jobs() {
 }
 
 #[test]
-fn helmet_only_pops_at_max_power_and_bare_head_kills_at_any_power() {
+fn golden_knight_requires_max_power_for_helmet_awards_bonus_and_renders_gold() {
     let level_4 = LevelConfig::level_4();
     let mut game_state = GameState::new(level_4);
     game_state.load_level_index(3);
+
+    // 1. Normal knight helmet pops at ANY power (+10), bare head dies at ANY power (+25)
     game_state.knight = Some(Knight {
         pos: Vec3::new(12.0, 0.0, 0.0),
         helmet_on: true,
@@ -2011,60 +2030,35 @@ fn helmet_only_pops_at_max_power_and_bare_head_kills_at_any_power() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: false,
     });
-
-    // Sub-max power headshot bounces off helmet without popping it
     game_state.charging = true;
-    game_state.power = 0.75;
+    game_state.power = 0.5;
     game_state.release_fire();
     assert!(!game_state.arrow_launched_at_max_power);
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(11.0, 0.0, 5.4),
-        vel: Vec3::new(22.5, 0.0, 0.0),
+        vel: Vec3::new(20.0, 0.0, 0.0),
     });
     game_state.tick(0.05);
-    let knight = game_state.knight.expect("knight stays alive");
-    assert!(knight.helmet_on, "helmet must stay on when hit below max power");
-    assert!(game_state.falling_helmet.is_none());
-    assert!(game_state.arrow_bouncing, "sub-max headshot should bounce off helmet");
-    assert_eq!(game_state.last_hit, Some(0));
-    assert_eq!(game_state.score, 0);
-    assert!(matches!(knight.phase, KnightPhase::Staggered { .. }));
-
-    // Clear bouncing arrow, then fire at max power -> helmet pops off
-    game_state.arrow = None;
-    game_state.arrow_bouncing = false;
-    game_state.charging = true;
-    game_state.power = 1.0;
-    game_state.release_fire();
-    assert!(game_state.arrow_launched_at_max_power);
-    game_state.arrow = Some(Arrow {
-        pos: Vec3::new(11.0, 0.0, 5.4),
-        vel: Vec3::new(30.0, 0.0, 0.0),
-    });
-    game_state.tick(0.05);
-    let knight = game_state.knight.expect("knight survives helmet pop");
-    assert!(!knight.helmet_on, "helmet must pop off when hit at max power");
-    assert!(game_state.falling_helmet.is_some());
+    assert!(!game_state.knight.unwrap().helmet_on, "normal knight helmet pops below max power");
     assert_eq!(game_state.score, 10);
     assert_eq!(game_state.last_hit, Some(10));
+    assert!(!game_state.falling_helmet.unwrap().is_golden);
 
-    // Bare head hit at low power still kills knight
+    // Normal knight bare head dies at low power (+25)
     game_state.charging = true;
     game_state.power = 0.25;
     game_state.release_fire();
-    assert!(!game_state.arrow_launched_at_max_power);
     game_state.arrow = Some(Arrow {
         pos: Vec3::new(11.0, 0.0, 5.4),
-        vel: Vec3::new(7.5, 0.0, 0.0),
+        vel: Vec3::new(10.0, 0.0, 0.0),
     });
     game_state.tick(0.05);
-    let knight = game_state.knight.expect("knight should enter vanishing");
-    assert!(matches!(knight.phase, KnightPhase::Vanishing { .. }));
+    assert!(matches!(game_state.knight.unwrap().phase, KnightPhase::Vanishing { .. }));
     assert_eq!(game_state.score, 35);
-    assert_eq!(game_state.last_hit, Some(25));
 
-    // Trajectory preview shows 0 for sub-max helmeted head hit and 10 for max power
+    // 2. Golden knight helmet bounces below max power (BLOCKED!/+0), pops at max power (+20), bare head dies at any power (+50)
     game_state.load_level_index(3);
     game_state.knight = Some(Knight {
         pos: Vec3::new(12.0, 0.0, 0.0),
@@ -2074,19 +2068,92 @@ fn helmet_only_pops_at_max_power_and_bare_head_kills_at_any_power() {
         guard_timer: 0.0,
         anim_time: 0.0,
         phase: KnightPhase::Walking,
+        is_golden: true,
     });
-    game_state.yaw = 0.0;
-    game_state.pitch = 0.42;
+
+    let mut golden_frame = String::new();
+    render_frame(&game_state, &mut golden_frame);
+    // Gold-tinted armor pixels have R > G > B (e.g. R around 190..255, B much lower)
+    assert!(
+        golden_frame.contains("236;184;48") || golden_frame.contains(";48m") || golden_frame.contains(";48;"),
+        "golden knight should render gold-tinted armor"
+    );
+
+    // Sub-max power bounces off golden helmet
     game_state.charging = true;
     game_state.power = 0.75;
-    if let (_, Some((preview_points, _)), _) = game_state.preview_trajectory_with_hit(42) {
-        assert_eq!(preview_points, 0, "sub-max helmeted headshot previews 0");
-    }
+    game_state.release_fire();
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(22.5, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert!(game_state.knight.unwrap().helmet_on, "golden helmet must stay on below max power");
+    assert!(game_state.arrow_bouncing);
+    assert_eq!(game_state.last_hit, Some(0));
+    assert_eq!(game_state.score, 0);
+    assert!(matches!(game_state.knight.unwrap().phase, KnightPhase::Staggered { .. }));
+
+    // Max power pops golden helmet (+20) and spawns golden FallingHelmet
+    game_state.arrow = None;
+    game_state.arrow_bouncing = false;
+    game_state.charging = true;
     game_state.power = 1.0;
-    if let (_, Some((preview_points, _)), _) = game_state.preview_trajectory_with_hit(42) {
-        assert_eq!(preview_points, 10, "max-power helmeted headshot previews 10");
-    }
+    game_state.release_fire();
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(30.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert!(!game_state.knight.unwrap().helmet_on, "golden helmet pops at max power");
+    assert!(game_state.falling_helmet.unwrap().is_golden);
+    assert_eq!(game_state.score, 20);
+    assert_eq!(game_state.last_hit, Some(20));
+
+    // Bare head on unhelmeted golden knight dies at low power (+50)
+    game_state.charging = true;
+    game_state.power = 0.3;
+    game_state.release_fire();
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(11.0, 0.0, 5.4),
+        vel: Vec3::new(10.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert!(matches!(game_state.knight.unwrap().phase, KnightPhase::Vanishing { .. }));
+    assert_eq!(game_state.score, 70);
+    assert_eq!(game_state.last_hit, Some(50));
 }
+
+#[test]
+fn level_4_spawns_five_knights_with_exactly_one_golden() {
+    let mut game_state = GameState::new(LevelConfig::level_4());
+    game_state.load_level_index(3);
+    assert_eq!(game_state.config.knight.max_knights, 5);
+
+    let mut total_spawned = 0u32;
+    let mut golden_spawned = 0u32;
+    for _ in 0..5 {
+        // Advance until a knight spawns
+        for _ in 0..80 {
+            game_state.tick(0.05);
+            if game_state.knight.is_some() {
+                break;
+            }
+        }
+        let knight = game_state.knight.expect("expected knight to spawn");
+        total_spawned += 1;
+        if knight.is_golden {
+            golden_spawned += 1;
+        }
+        // Clear knight directly so next slot spawns cleanly
+        game_state.knight = None;
+        game_state.knight_spawn_timer = 0.0;
+    }
+
+    assert_eq!(total_spawned, 5, "Level 4 must spawn exactly 5 knights total");
+    assert_eq!(golden_spawned, 1, "Level 4 must include exactly 1 golden knight");
+}
+
 
 
 

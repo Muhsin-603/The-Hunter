@@ -159,6 +159,7 @@ pub struct Knight {
     pub guard_timer: f32,
     pub anim_time: f32,
     pub phase: KnightPhase,
+    pub is_golden: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -166,6 +167,7 @@ pub struct FallingHelmet {
     pub pos: Vec3,
     pub vel: Vec3,
     pub fade_progress: f32,
+    pub is_golden: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -231,6 +233,8 @@ pub struct GameState {
     pub summoned_seagull_angle: f32,
     pub knight_spawn_timer: f32,
     pub knight_spawn_count: u32,
+    pub golden_knight_spawn_index: u32,
+    pub knight_round_seed: u32,
     pub falling_helmet: Option<FallingHelmet>,
     pub head_splatters: Vec<HeadSplatter>,
     pub arrow_bouncing: bool,
@@ -247,6 +251,18 @@ pub struct GameState {
 }
 
 impl GameState {
+    fn pick_golden_knight_slot(round_seed: u32, max_knights: u32) -> u32 {
+        if max_knights == 0 {
+            return u32::MAX;
+        }
+        let mut seed = round_seed
+            .wrapping_mul(747796405)
+            .wrapping_add(2891336453);
+        seed = ((seed >> ((seed >> 28).wrapping_add(4))) ^ seed).wrapping_mul(277803737);
+        seed ^= seed >> 22;
+        seed % max_knights
+    }
+
     pub fn new(config: LevelConfig) -> Self {
         let (poles, seagull_spawn_timer) = if config.mode == LevelMode::SeagullPoles {
             (default_level_3_poles(), 0.4)
@@ -261,6 +277,7 @@ impl GameState {
         } else {
             0.0
         };
+        let golden_knight_spawn_index = Self::pick_golden_knight_slot(0, config.knight.max_knights);
         Self {
             arrows_left: config.max_arrows,
             config,
@@ -288,6 +305,8 @@ impl GameState {
             summoned_seagull_angle: 0.0,
             knight_spawn_timer,
             knight_spawn_count: 0,
+            golden_knight_spawn_index,
+            knight_round_seed: 0,
             falling_helmet: None,
             head_splatters: Vec::new(),
             arrow_bouncing: false,
@@ -813,14 +832,9 @@ impl GameState {
                         &self.config.knight,
                     ) {
                         let preview_points = match hit_zone {
-                            KnightHitZone::Head if knight.helmet_on => {
-                                if preview_power >= HELMET_POP_MIN_POWER {
-                                    10
-                                } else {
-                                    0
-                                }
+                            KnightHitZone::Head => {
+                                knight_head_preview_points(knight, preview_power)
                             }
-                            KnightHitZone::Head => 25,
                             KnightHitZone::Shield | KnightHitZone::Foot => 0,
                         };
                         arc_points.push(simulated_arrow.pos);
@@ -849,14 +863,9 @@ impl GameState {
                         &self.config.knight,
                     ) {
                         let preview_points = match hit_zone {
-                            KnightHitZone::Head if knight.helmet_on => {
-                                if preview_power >= HELMET_POP_MIN_POWER {
-                                    10
-                                } else {
-                                    0
-                                }
+                            KnightHitZone::Head => {
+                                knight_head_preview_points(knight, preview_power)
                             }
-                            KnightHitZone::Head => 25,
                             KnightHitZone::Shield | KnightHitZone::Foot => 0,
                         };
                         arc_points.push(simulated_arrow.pos);
@@ -876,14 +885,9 @@ impl GameState {
                         &summoner_config,
                     ) {
                         let preview_points = match hit_zone {
-                            KnightHitZone::Head if summoner.helmet_on => {
-                                if preview_power >= HELMET_POP_MIN_POWER {
-                                    10
-                                } else {
-                                    0
-                                }
+                            KnightHitZone::Head => {
+                                knight_head_preview_points(summoner, preview_power)
                             }
-                            KnightHitZone::Head => 25,
                             KnightHitZone::Shield | KnightHitZone::Foot => 0,
                         };
                         arc_points.push(simulated_arrow.pos);
@@ -1347,7 +1351,9 @@ impl GameState {
             }
             self.knight_spawn_timer -= delta_seconds;
             if self.knight_spawn_timer <= 0.0 {
+                let spawn_index = self.knight_spawn_count;
                 let hair_variant = self.next_knight_hair_variant();
+                let is_golden = spawn_index == self.golden_knight_spawn_index;
                 self.knight_spawn_count = self.knight_spawn_count.wrapping_add(1);
                 self.knight = Some(Knight {
                     pos: Vec3::new(self.config.knight.spawn_x, 0.0, 0.0),
@@ -1357,6 +1363,7 @@ impl GameState {
                     guard_timer: 0.0,
                     anim_time: 0.0,
                     phase: KnightPhase::Walking,
+                    is_golden,
                 });
             }
             return;
@@ -1456,15 +1463,18 @@ impl GameState {
         match hit_zone {
             KnightHitZone::Head => {
                 if knight.helmet_on {
-                    if self.arrow_launched_at_max_power {
+                    let can_pop_helmet = !knight.is_golden || self.arrow_launched_at_max_power;
+                    if can_pop_helmet {
+                        let helmet_points = if knight.is_golden { 20 } else { 10 };
                         knight.helmet_on = false;
                         self.falling_helmet = Some(FallingHelmet {
                             pos: Vec3::new(knight.pos.x, 0.0, helmet_pop_height_z),
                             vel: Vec3::new(1.6, 0.0, 3.8),
                             fade_progress: 0.0,
+                            is_golden: knight.is_golden,
                         });
-                        self.score += 10;
-                        self.last_hit = Some(10);
+                        self.score += helmet_points;
+                        self.last_hit = Some(helmet_points);
                         (true, false)
                     } else {
                         self.last_hit = Some(0);
@@ -1474,6 +1484,7 @@ impl GameState {
                         (false, false)
                     }
                 } else {
+                    let kill_points = if knight.is_golden { 50 } else { 25 };
                     knight.phase = KnightPhase::Vanishing { fade_progress: 0.0 };
                     self.spawn_head_splatter(
                         Vec3::new(knight.pos.x, knight.pos.y, helmet_pop_height_z - 0.5),
@@ -1484,8 +1495,8 @@ impl GameState {
                             SplatterAnchorMotion::StandingFallToKnees
                         },
                     );
-                    self.score += 25;
-                    self.last_hit = Some(25);
+                    self.score += kill_points;
+                    self.last_hit = Some(kill_points);
                     (true, true)
                 }
             }
@@ -1671,8 +1682,10 @@ impl GameState {
             self.knight_spawn_timer -= delta_seconds;
             if self.knight_spawn_timer <= 0.0 {
                 let front_hair = self.next_knight_hair_variant();
+                let front_is_golden = next_knight_is_golden(self.knight_spawn_count);
                 self.knight_spawn_count = self.knight_spawn_count.wrapping_add(1);
                 let back_hair = self.next_knight_hair_variant();
+                let back_is_golden = next_knight_is_golden(self.knight_spawn_count);
                 self.knight_spawn_count = self.knight_spawn_count.wrapping_add(1);
                 self.knight = Some(Knight {
                     pos: Vec3::new(self.config.knight.spawn_x, 0.0, 0.0),
@@ -1682,6 +1695,7 @@ impl GameState {
                     guard_timer: 0.0,
                     anim_time: 0.0,
                     phase: KnightPhase::Walking,
+                    is_golden: front_is_golden,
                 });
                 self.praying_knight = Some(Knight {
                     pos: Vec3::new(
@@ -1695,6 +1709,7 @@ impl GameState {
                     guard_timer: 0.0,
                     anim_time: 0.0,
                     phase: KnightPhase::Walking,
+                    is_golden: back_is_golden,
                 });
                 self.praying_knight_kneeling = false;
                 self.praying_has_summoned_initial = false;
@@ -1849,10 +1864,43 @@ impl GameState {
     pub fn reset(&mut self) {
         let current_level_index = self.current_level_index;
         let show_aim_arc = self.show_aim_arc;
+        let next_round_seed = self.knight_round_seed.wrapping_add(1);
         *self = Self::new(self.config);
         self.current_level_index = current_level_index;
         self.show_aim_arc = show_aim_arc;
+        self.knight_round_seed = next_round_seed;
+        self.golden_knight_spawn_index =
+            Self::pick_golden_knight_slot(next_round_seed, self.config.knight.max_knights);
     }
+}
+
+/// Returns preview points for a knight headshot at `preview_power`.
+/// Normal knights pop helmet at any power (+10) and die at any power (+25).
+/// Golden knights pop helmet only at max power (+20, else 0) and die at any power (+50).
+fn knight_head_preview_points(knight: &Knight, preview_power: f32) -> u32 {
+    if knight.helmet_on {
+        if !knight.is_golden {
+            10
+        } else if preview_power >= HELMET_POP_MIN_POWER {
+            20
+        } else {
+            0
+        }
+    } else if knight.is_golden {
+        50
+    } else {
+        25
+    }
+}
+
+/// Deterministic ~25% chance for a spawned Level 5 knight to be golden (frame-rate independent).
+fn next_knight_is_golden(spawn_count: u32) -> bool {
+    let mut seed = spawn_count
+        .wrapping_mul(747796405)
+        .wrapping_add(1442695041);
+    seed = ((seed >> ((seed >> 28).wrapping_add(4))) ^ seed).wrapping_mul(277803737);
+    seed ^= seed >> 22;
+    (seed % 4) == 0
 }
 
 pub fn score_knight_hit(

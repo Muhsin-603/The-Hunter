@@ -71,14 +71,14 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
   - **Foot** (`z: 0.0–1.1`): Arrow bounces off (`BLOCKED!`, `+0`), knight staggers `1.0s`
   - **Shield** (`z: 1.1–4.5`): Arrow bounces off (`BLOCKED!`, `+0`), knight raises guard & staggers `1.0s`
   - **Head** (`z: 4.5–6.4`):
-    - Hit #1 (helmet on): **Must be at max draw power** (`100%`) to pop the helmet off (**`+10`**), revealing bald or short-hair head and staggering `1.0s`. Lower-power hits bounce off the helmet (`BLOCKED!`, `+0`) and stagger `1.0s`.
-    - Hit #2 (bare head): **Any draw power** kills the knight (**`+25`**), vanishes, and starts the `2.0s` respawn timer.
+    - **Normal knight:** Hit #1 pops helmet off at **any draw power** (**`+10`**), revealing bald or short-hair head and staggering `1.0s`. Hit #2 (bare head) kills at **any power** (**`+25`**).
+    - **Golden knight** (*gold-tinted armor + helmet; **1 of the 5 knights** at random in Level 4*): Hit #1 pops the golden helmet **only at max draw power (`100%`)** (**`+20`**) — lower-power hits bounce off (`BLOCKED!`, `+0`) and stagger `1.0s`. Hit #2 (bare head) kills at **any power** (**`+50`**).
 
 ---
 
 ## Level 5 — Knight Summoner Pair
 - **Mode:** `KnightSummonerPair` | **Arrows:** `INF` (`max_arrows: 0`) | **Timer:** `60.0s`
-- **Enemies:** Paired **normal knight** (front) + **praying knight** (back) (`KnightPairConfig`)
+- **Enemies:** Paired **normal knight** (front) + **praying knight** (back) (`KnightPairConfig`). Either knight in a pair has a random chance (`~25%`) to spawn as a **golden knight**.
 - **Spawning & formation:**
   - Normal knight spawns at `x = 23.5`; praying knight spawns behind at `x = 25.7` (`+2.2` offset)
   - Praying knight walks to `x = 18.0`, briefly **kneels (`1.0s`)** to summon a circling seagull, then **stands up and advances/attacks like a normal knight**
@@ -90,7 +90,7 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
   - **Front knight death** does **not** release the seagull — it stays orbiting the praying knight
   - **Only praying knight death** stops summoning and sends the orbiting seagull flying away
 - **Hitboxes & combat:**
-  - Both knights use the Level 4 2-headshot + helmet-pop + shield/foot bounce rules
+  - Both knights use the Level 4 2-headshot + helmet-pop + shield/foot bounce rules (including golden knight bonus `+20/+50` and max-power golden helmet pop)
   - While the praying knight is kneeling to summon, its hitbox is lower (`foot: 0.0–0.9`, `shield: 0.9–3.2`, `head: 3.2–4.8`); while standing/advancing, it uses the full standing knight hitboxes
 
 ---

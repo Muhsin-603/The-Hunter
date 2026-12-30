@@ -350,7 +350,25 @@ fn draw_target(canvas: &mut MixedCanvas, game_state: &GameState) {
     }
 }
 
-fn draw_color_halfblock_sprite_clipped<const WIDTH: usize>(
+fn tint_gold_pixel(pixel_color: RgbColor) -> RgbColor {
+    let (red, green, blue) = pixel_color;
+    // Only tint grayscale armor/helmet pixels so warm skin, brown hair, and dark eye stay untouched
+    if red == green && green == blue {
+        let luminance = red as f32;
+        if luminance < 30.0 {
+            return pixel_color;
+        }
+        (
+            (luminance * 1.18).min(255.0).round() as u8,
+            (luminance * 0.92).min(255.0).round() as u8,
+            (luminance * 0.24).min(255.0).round() as u8,
+        )
+    } else {
+        pixel_color
+    }
+}
+
+fn draw_color_halfblock_sprite_clipped_tinted<const WIDTH: usize>(
     canvas: &mut MixedCanvas,
     origin_column: i32,
     origin_row: i32,
@@ -358,6 +376,7 @@ fn draw_color_halfblock_sprite_clipped<const WIDTH: usize>(
     flip_horizontal: bool,
     fade_progress: f32,
     skip_top_pixel_rows: usize,
+    gold_tint: bool,
 ) {
     let row_count = sprite_rows.len();
     let clamped_fade = fade_progress.clamp(0.0, 1.0);
@@ -374,7 +393,12 @@ fn draw_color_halfblock_sprite_clipped<const WIDTH: usize>(
                 if pixel_row + row_offset < skip_top_pixel_rows {
                     return None;
                 }
-                let pixel_color = color_opt?;
+                let raw_color = color_opt?;
+                let pixel_color = if gold_tint {
+                    tint_gold_pixel(raw_color)
+                } else {
+                    raw_color
+                };
                 if clamped_fade <= 0.001 {
                     return Some(pixel_color);
                 }
@@ -400,6 +424,27 @@ fn draw_color_halfblock_sprite_clipped<const WIDTH: usize>(
             );
         }
     }
+}
+
+fn draw_color_halfblock_sprite_clipped<const WIDTH: usize>(
+    canvas: &mut MixedCanvas,
+    origin_column: i32,
+    origin_row: i32,
+    sprite_rows: &[[Option<RgbColor>; WIDTH]],
+    flip_horizontal: bool,
+    fade_progress: f32,
+    skip_top_pixel_rows: usize,
+) {
+    draw_color_halfblock_sprite_clipped_tinted(
+        canvas,
+        origin_column,
+        origin_row,
+        sprite_rows,
+        flip_horizontal,
+        fade_progress,
+        skip_top_pixel_rows,
+        false,
+    );
 }
 
 fn draw_color_halfblock_sprite_ex<const WIDTH: usize>(
@@ -659,7 +704,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                     KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_PRAY,
                 }
             };
-            draw_color_halfblock_sprite_clipped(
+            draw_color_halfblock_sprite_clipped_tinted(
                 canvas,
                 summoner_col - 14 + stagger_offset + collapse_column_offset,
                 summoner_row - 16,
@@ -667,6 +712,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                 false,
                 fade_progress,
                 if is_decapitated { 15 } else { 0 },
+                summoner.is_golden,
             );
         } else if is_striking {
             let strike_sprite = if summoner.helmet_on {
@@ -677,7 +723,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                     KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_STRIKE,
                 }
             };
-            draw_color_halfblock_sprite_clipped(
+            draw_color_halfblock_sprite_clipped_tinted(
                 canvas,
                 summoner_col - 22 + stagger_offset,
                 summoner_row - 16,
@@ -685,6 +731,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                 false,
                 fade_progress,
                 if is_decapitated { 6 } else { 0 },
+                summoner.is_golden,
             );
         } else {
             let standing_sprite = if summoner.helmet_on {
@@ -718,7 +765,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                     }
                 }
             };
-            draw_color_halfblock_sprite_clipped(
+            draw_color_halfblock_sprite_clipped_tinted(
                 canvas,
                 summoner_col - 14 + stagger_offset,
                 summoner_row - 16,
@@ -726,6 +773,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                 false,
                 fade_progress,
                 if is_decapitated { 6 } else { 0 },
+                summoner.is_golden,
             );
         }
     }
@@ -767,7 +815,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                 KnightHairVariant::Bald => &knight_sprites::HB_KNIGHT_BALD_PRAY,
                 KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_PRAY,
             };
-            draw_color_halfblock_sprite_clipped(
+            draw_color_halfblock_sprite_clipped_tinted(
                 canvas,
                 knight_col - 14 + stagger_offset + collapse_column_offset,
                 knight_row - 16,
@@ -775,6 +823,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                 false,
                 fade_progress,
                 15,
+                knight.is_golden,
             );
         } else if is_striking {
             let strike_sprite = if knight.helmet_on {
@@ -785,7 +834,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                     KnightHairVariant::ShortHair => &knight_sprites::HB_KNIGHT_HAIR_STRIKE,
                 }
             };
-            draw_color_halfblock_sprite_clipped(
+            draw_color_halfblock_sprite_clipped_tinted(
                 canvas,
                 knight_col - 22 + stagger_offset,
                 knight_row - 16,
@@ -793,6 +842,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                 false,
                 fade_progress,
                 head_clip_rows,
+                knight.is_golden,
             );
         } else {
             let standing_sprite = if knight.helmet_on {
@@ -826,7 +876,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                     }
                 }
             };
-            draw_color_halfblock_sprite_clipped(
+            draw_color_halfblock_sprite_clipped_tinted(
                 canvas,
                 knight_col - 14 + stagger_offset,
                 knight_row - 16,
@@ -834,6 +884,7 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
                 false,
                 fade_progress,
                 head_clip_rows,
+                knight.is_golden,
             );
         }
     }
@@ -850,13 +901,15 @@ fn draw_knight_siege(canvas: &mut MixedCanvas, game_state: &GameState) {
             helmet.fade_progress,
         );
         let (helmet_col, helmet_row) = project_iso(helmet.pos, grid);
-        draw_color_halfblock_sprite_ex(
+        draw_color_halfblock_sprite_clipped_tinted(
             canvas,
             helmet_col - 5,
             helmet_row - 2,
             &knight_sprites::HB_KNIGHT_HELMET,
             false,
             helmet.fade_progress,
+            0,
+            helmet.is_golden,
         );
     }
 
