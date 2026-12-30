@@ -12,7 +12,9 @@
       --panel-bg: #0c0c0e;
       --panel-border: #8a929a;
       --panel-border-dim: #464c52;
-      --accent-green: #7da868;
+      --accent-rust: #e06b48;
+      --title-cream: #f2ede4;
+      --title-shadow: #8c3b2e;
       --text-main: #e8eef4;
       --text-muted: #8a929a;
     }
@@ -90,8 +92,8 @@
       justify-content: center;
     }
     #joystick-base.move-mode {
-      border: 2px dashed var(--accent-green);
-      background: rgba(125, 168, 104, 0.14);
+      border: 2px dashed var(--accent-rust);
+      background: rgba(224, 107, 72, 0.14);
       z-index: 45;
     }
     #joystick-knob {
@@ -104,12 +106,12 @@
       transform: translate(0px, 0px);
     }
 
-    /* Sharp terminal-framed centered modal boxes */
+    /* Borderless atmospheric floating modals matching reference design */
     #settings-backdrop, #pause-backdrop, #round-over-backdrop {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.6);
+      background: rgba(12, 12, 14, 0.84);
       align-items: center;
       justify-content: center;
       padding: 16px;
@@ -118,63 +120,74 @@
     #settings-backdrop.open, #pause-backdrop.open, #round-over-backdrop.open { display: flex; }
     #settings-panel, #pause-panel, #round-over-panel {
       width: min(310px, 92vw);
-      background: var(--panel-bg);
-      border: 1px solid var(--panel-border);
-      outline: 1px solid var(--panel-border-dim);
-      outline-offset: 3px;
+      background: transparent;
+      border: none;
+      outline: none;
       border-radius: 0;
       padding: 14px 16px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      align-items: center;
+      gap: 14px;
     }
     .modal-button-stack {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      align-items: flex-start;
+      gap: 6px;
+      min-width: 170px;
     }
     .modal-btn {
       width: 100%;
-      height: 44px;
-      background: #0c0c0e;
+      height: 36px;
+      background: transparent;
       color: var(--text-main);
-      border: 1px solid var(--panel-border);
+      border: none;
       border-radius: 0;
-      font: 700 12px ui-monospace, "Cascadia Mono", monospace;
-      letter-spacing: 0.1em;
+      text-align: left;
+      font: 700 13px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0.14em;
       text-transform: uppercase;
       cursor: pointer;
     }
-    .modal-btn:active {
-      background: var(--text-main);
-      color: #0c0c0e;
+    .modal-btn::before {
+      content: "\25B8  ";
+      opacity: 0;
+      color: var(--accent-rust);
     }
-    .modal-btn.selected, .modal-btn.primary {
-      background: var(--accent-green);
-      color: #0c0c0e;
-      border-color: var(--accent-green);
+    .modal-btn:active, .modal-btn:hover {
+      color: var(--accent-rust);
+    }
+    .modal-btn.selected {
+      color: var(--accent-rust);
+    }
+    .modal-btn.selected::before {
+      opacity: 1;
     }
     .modal-btn.hidden { display: none; }
     .panel-header {
       display: flex;
+      flex-direction: column;
       align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px dashed var(--panel-border-dim);
+      gap: 4px;
       padding-bottom: 8px;
+      text-align: center;
     }
     .panel-title {
-      font-size: 13px;
+      font-size: 20px;
       font-weight: 700;
-      letter-spacing: 0.12em;
+      letter-spacing: 0.22em;
       text-transform: uppercase;
-      color: var(--text-main);
+      color: var(--title-cream);
+      text-shadow: 2px 2px 0 var(--title-shadow);
     }
     .panel-subtitle {
       font-size: 11px;
-      color: var(--text-muted);
-      letter-spacing: 0.06em;
+      color: var(--accent-rust);
+      letter-spacing: 0.14em;
     }
     .settings-row {
+      width: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -183,21 +196,21 @@
     }
     .settings-label {
       font-size: 12px;
-      letter-spacing: 0.05em;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--text-main);
     }
     .size-readout {
       font-size: 12px;
-      color: var(--accent-green);
+      color: var(--accent-rust);
       font-weight: 700;
     }
 
-    /* Terminal bracket toggle */
+    /* Minimal borderless rust toggle */
     .toggle-switch {
       position: relative;
-      width: 68px;
-      height: 34px;
+      width: 56px;
+      height: 32px;
       flex-shrink: 0;
     }
     .toggle-switch input {
@@ -210,28 +223,27 @@
       inset: 0;
       display: flex;
       align-items: center;
-      justify-content: center;
-      background: #0c0c0e;
-      border: 1px solid var(--panel-border-dim);
+      justify-content: flex-end;
+      background: transparent;
       color: var(--text-muted);
-      font-size: 11px;
+      font-size: 12px;
       font-weight: 700;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.1em;
       cursor: pointer;
     }
     .toggle-track::before {
-      content: "[OFF]";
+      content: "OFF";
     }
     .toggle-switch input:checked + .toggle-track {
-      border-color: var(--accent-green);
-      color: var(--accent-green);
+      color: var(--accent-rust);
     }
     .toggle-switch input:checked + .toggle-track::before {
-      content: "[ ON]";
+      content: "ON";
     }
 
-    /* Blocky terminal slider matching the power bar */
+    /* Blocky terminal slider matching rust accent */
     .slider-group {
+      width: 100%;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -245,9 +257,8 @@
       -webkit-appearance: none;
       appearance: none;
       width: 100%;
-      height: 8px;
+      height: 6px;
       background: #1c2026;
-      border: 1px solid var(--panel-border-dim);
       border-radius: 0;
       outline: none;
       cursor: pointer;
@@ -255,47 +266,41 @@
     #joystick-size-slider::-webkit-slider-thumb {
       -webkit-appearance: none;
       appearance: none;
-      width: 18px;
-      height: 26px;
+      width: 16px;
+      height: 22px;
       border-radius: 0;
-      background: var(--accent-green);
-      border: 1px solid var(--text-main);
+      background: var(--accent-rust);
+      border: 1px solid var(--title-cream);
     }
     #joystick-size-slider::-moz-range-thumb {
-      width: 18px;
-      height: 26px;
+      width: 16px;
+      height: 22px;
       border-radius: 0;
-      background: var(--accent-green);
-      border: 1px solid var(--text-main);
+      background: var(--accent-rust);
+      border: 1px solid var(--title-cream);
     }
 
-    /* Flat rectangular action buttons */
+    /* Borderless action links in settings */
     #settings-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
-      gap: 6px;
-      padding-top: 2px;
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      gap: 16px;
+      padding-top: 6px;
     }
     .action-button {
-      height: 44px;
+      height: 38px;
       padding: 0 8px;
-      background: #0c0c0e;
+      background: transparent;
       color: var(--text-main);
-      border: 1px solid var(--panel-border);
-      border-radius: 0;
-      font: 700 11px ui-monospace, "Cascadia Mono", monospace;
-      letter-spacing: 0.08em;
+      border: none;
+      font: 700 12px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0.1em;
       text-transform: uppercase;
       cursor: pointer;
     }
-    .action-button:active {
-      background: var(--text-main);
-      color: #0c0c0e;
-    }
-    .action-button.primary {
-      background: var(--accent-green);
-      color: #0c0c0e;
-      border-color: var(--accent-green);
+    .action-button:hover, .action-button.primary {
+      color: var(--accent-rust);
     }
 
     /* Sharp top banner during drag-to-move mode */
@@ -308,11 +313,10 @@
       align-items: center;
       gap: 10px;
       padding: 6px 8px 6px 14px;
-      background: var(--panel-bg);
-      border: 1px solid var(--accent-green);
-      border-radius: 0;
+      background: rgba(12, 12, 14, 0.9);
+      border-bottom: 1px solid var(--accent-rust);
       font-size: 11px;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--text-main);
       z-index: 46;
@@ -321,13 +325,12 @@
     #move-mode-banner.active { display: flex; }
     #move-done-button {
       height: 30px;
-      padding: 0 12px;
-      border: 1px solid var(--accent-green);
-      border-radius: 0;
-      background: var(--accent-green);
-      color: #0c0c0e;
+      padding: 0 10px;
+      border: none;
+      background: transparent;
+      color: var(--accent-rust);
       font: 700 11px ui-monospace, "Cascadia Mono", monospace;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.1em;
       text-transform: uppercase;
       cursor: pointer;
     }
@@ -347,14 +350,14 @@
       z-index: 60;
     }
 
-    /* Fullscreen aesthetic terminal start & level-select screens */
+    /* Borderless atmospheric start & level-select overlays over live landscape canvas */
     #start-screen, #level-select-screen {
       position: fixed;
       inset: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #0c0c0e;
+      background: rgba(12, 12, 14, 0.25);
       z-index: 35;
       padding:
         max(14px, env(safe-area-inset-top))
@@ -366,8 +369,8 @@
     #start-card, #level-select-card {
       width: 100%;
       height: 100%;
-      border: 1px solid #4e545c;
-      padding: 18px 24px;
+      border: none;
+      padding: 20px 24px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -381,77 +384,76 @@
       align-items: center;
       padding-right: 48px;
       font-size: 11px;
-      letter-spacing: 0.12em;
+      letter-spacing: 0.14em;
       color: var(--text-muted);
+      opacity: 0.7;
     }
     #start-center, #level-select-center {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       width: 100%;
-      max-width: 340px;
+      max-width: 420px;
+      margin-top: 12vh;
     }
     #start-emblem {
-      font-size: 14px;
-      line-height: 1.1;
-      color: var(--accent-green);
-      white-space: pre;
-      margin-bottom: 4px;
+      display: none;
     }
     #start-title, #level-select-title {
-      font-size: clamp(24px, 5vw, 38px);
-      font-weight: 700;
-      letter-spacing: 0.28em;
-      color: var(--text-main);
-      padding-left: 0.28em;
+      font-size: clamp(28px, 6vw, 48px);
+      font-weight: 900;
+      letter-spacing: 0.22em;
+      color: var(--title-cream);
+      text-shadow: 3px 3px 0 var(--title-shadow);
+      padding-left: 0.22em;
     }
     #start-subtitle, #level-select-subtitle {
       font-size: 11px;
-      letter-spacing: 0.2em;
+      letter-spacing: 0.24em;
       color: var(--text-muted);
-      width: 100%;
-      border-top: 1px solid #4e545c;
-      padding-top: 8px;
+      padding-top: 2px;
     }
     #start-actions, #level-select-actions {
       display: flex;
-      flex-direction: row;
-      gap: 10px;
-      width: 100%;
-      max-width: 320px;
-      padding-top: 10px;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      padding-top: 16px;
+      min-width: 150px;
     }
     .start-btn {
-      flex: 1;
-      height: 46px;
-      background: #0c0c0e;
+      width: 100%;
+      height: 36px;
+      background: transparent;
       color: var(--text-main);
-      border: 1px solid var(--panel-border);
-      border-radius: 0;
-      font: 700 12px ui-monospace, "Cascadia Mono", monospace;
-      letter-spacing: 0.12em;
+      border: none;
+      text-align: left;
+      font: 700 13px ui-monospace, "Cascadia Mono", monospace;
+      letter-spacing: 0.14em;
       text-transform: uppercase;
       cursor: pointer;
     }
-    .start-btn:active {
-      background: var(--text-main);
-      color: #0c0c0e;
+    .start-btn::before {
+      content: "\25B8  ";
+      opacity: 0;
+      color: var(--accent-rust);
+    }
+    .start-btn:hover, .start-btn:active {
+      color: var(--accent-rust);
     }
     .start-btn.selected {
-      border-color: var(--accent-green);
-      box-shadow: 0 0 0 1px var(--accent-green);
+      color: var(--accent-rust);
     }
-    .start-btn.primary {
-      background: var(--accent-green);
-      color: #0c0c0e;
-      border-color: var(--accent-green);
+    .start-btn.selected::before {
+      opacity: 1;
     }
     #start-hint, #level-select-hint {
       font-size: 10px;
       color: var(--text-muted);
-      letter-spacing: 0.1em;
+      letter-spacing: 0.14em;
       text-transform: uppercase;
+      opacity: 0.75;
     }
     @media (orientation: portrait) and (max-width: 768px) {
       #rotate-notice { display: flex; }
@@ -483,8 +485,8 @@
           <div id="start-title">THE HUNTER</div>
           <div id="start-subtitle">2.5D ARCHERY RANGE</div>
           <div id="start-actions">
-            <button id="start-game-button" class="start-btn primary" type="button">[ START ]</button>
-            <button id="start-settings-button" class="start-btn" type="button">[ SETTINGS ]</button>
+            <button id="start-game-button" class="start-btn" type="button">START</button>
+            <button id="start-settings-button" class="start-btn" type="button">SETTINGS</button>
           </div>
         </div>
         <div id="start-hint">AIM  •  HOLD TO DRAW  •  RELEASE TO FIRE</div>
@@ -501,12 +503,12 @@
           <div id="level-select-title">SELECT LEVEL</div>
           <div id="level-select-subtitle">CHOOSE A RANGE</div>
           <div id="level-select-actions">
-            <button id="level-1-button" class="start-btn primary" type="button">[ LEVEL 1 ]</button>
-            <button id="level-2-button" class="start-btn" type="button">[ LEVEL 2 ]</button>
-            <button id="level-3-button" class="start-btn" type="button">[ LEVEL 3 ]</button>
-            <button id="level-4-button" class="start-btn" type="button">[ LEVEL 4 ]</button>
-            <button id="level-5-button" class="start-btn" type="button">[ LEVEL 5 ]</button>
-            <button id="level-back-button" class="start-btn" type="button">[ BACK ]</button>
+            <button id="level-1-button" class="start-btn" type="button">LEVEL 1</button>
+            <button id="level-2-button" class="start-btn" type="button">LEVEL 2</button>
+            <button id="level-3-button" class="start-btn" type="button">LEVEL 3</button>
+            <button id="level-4-button" class="start-btn" type="button">LEVEL 4</button>
+            <button id="level-5-button" class="start-btn" type="button">LEVEL 5</button>
+            <button id="level-back-button" class="start-btn" type="button">BACK</button>
           </div>
         </div>
         <div id="level-select-hint">ARROWS / WASD: NAVIGATE  •  ENTER / TAP: SELECT  •  ESC: BACK</div>
@@ -525,10 +527,10 @@
           <span id="pause-level-label" class="panel-subtitle">LEVEL 1</span>
         </div>
         <div class="modal-button-stack">
-          <button id="pause-resume-button" class="modal-btn" type="button">[ RESUME ]</button>
-          <button id="pause-restart-button" class="modal-btn" type="button">[ RESTART ]</button>
-          <button id="pause-main-menu-button" class="modal-btn" type="button">[ MAIN MENU ]</button>
-          <button id="pause-quit-button" class="modal-btn" type="button">[ QUIT ]</button>
+          <button id="pause-resume-button" class="modal-btn" type="button">RESUME</button>
+          <button id="pause-restart-button" class="modal-btn" type="button">RESTART</button>
+          <button id="pause-main-menu-button" class="modal-btn" type="button">MAIN MENU</button>
+          <button id="pause-quit-button" class="modal-btn" type="button">QUIT</button>
         </div>
       </div>
     </div>
@@ -540,10 +542,10 @@
           <span id="round-over-score-label" class="panel-subtitle">SCORE: 0</span>
         </div>
         <div class="modal-button-stack">
-          <button id="round-over-next-button" class="modal-btn" type="button">[ NEXT LEVEL ]</button>
-          <button id="round-over-restart-button" class="modal-btn" type="button">[ RESTART ]</button>
-          <button id="round-over-main-menu-button" class="modal-btn" type="button">[ MAIN MENU ]</button>
-          <button id="round-over-quit-button" class="modal-btn" type="button">[ QUIT ]</button>
+          <button id="round-over-next-button" class="modal-btn" type="button">NEXT LEVEL</button>
+          <button id="round-over-restart-button" class="modal-btn" type="button">RESTART</button>
+          <button id="round-over-main-menu-button" class="modal-btn" type="button">MAIN MENU</button>
+          <button id="round-over-quit-button" class="modal-btn" type="button">QUIT</button>
         </div>
       </div>
     </div>

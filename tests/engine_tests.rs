@@ -426,9 +426,11 @@ fn start_menu_blocks_charging_and_renders_title_card() {
 
     let mut frame_output = String::new();
     render_frame(&game_state, &mut frame_output);
-    assert!(frame_output.contains("T H E   H U N T E R"));
-    assert!(frame_output.contains("[ START ]"));
-    assert!(frame_output.contains("[ SETTINGS ]"));
+    assert!(frame_output.contains('\u{2588}'), "start menu should render block-pixel title");
+    assert!(frame_output.contains('\u{25b8}'), "start menu should render rust pointer");
+    assert!(frame_output.contains("START"));
+    assert!(frame_output.contains("SETTINGS"));
+    assert!(!frame_output.contains("[ START ]"));
 
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 1);
@@ -501,12 +503,13 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
 
     let mut frame_output = String::new();
     render_frame(&game_state, &mut frame_output);
-    assert!(frame_output.contains("S E L E C T   L E V E L"));
-    assert!(frame_output.contains("[ LEVEL 1 ]"));
-    assert!(frame_output.contains("[ LEVEL 2 ]"));
-    assert!(frame_output.contains("[ LEVEL 3 ]"));
-    assert!(frame_output.contains("[ LEVEL 4 ]"));
-    assert!(frame_output.contains("[ BACK ]"));
+    assert!(frame_output.contains("SELECT LEVEL"));
+    assert!(frame_output.contains("LEVEL 1"));
+    assert!(frame_output.contains("LEVEL 2"));
+    assert!(frame_output.contains("LEVEL 3"));
+    assert!(frame_output.contains("LEVEL 4"));
+    assert!(frame_output.contains("BACK"));
+    assert!(!frame_output.contains("[ LEVEL 1 ]"));
 
     // Navigation cycles between Level 1 (0)..Level 5 (4) and Back (5)
     game_state.menu_next();
@@ -544,42 +547,43 @@ fn desktop_menus_match_web_design_and_expose_consistent_hit_rects() {
     let web_index_html =
         std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
 
-    // Start menu matches web labels & exposes 3 horizontal non-overlapping buttons
+    // Start menu matches web labels & exposes 3 vertical non-overlapping items
     game_state.screen = AppScreen::StartMenu;
     game_state.menu_index = 0;
     let mut start_frame = String::new();
     render_frame(&game_state, &mut start_frame);
-    for expected in ["v0.1.0", "LEVEL 01", "2.5D ARCHERY RANGE", "[ START ]", "[ SETTINGS ]", "[ QUIT ]"] {
+    for expected in ["2.5D ARCHERY RANGE", "START", "SETTINGS", "QUIT"] {
         assert!(start_frame.contains(expected), "start menu missing {expected}");
     }
     assert!(web_index_html.contains("2.5D ARCHERY RANGE"));
-    assert!(web_index_html.contains("[ START ]"));
-    assert!(web_index_html.contains("[ SETTINGS ]"));
+    assert!(web_index_html.contains(">START</button>"));
+    assert!(web_index_html.contains(">SETTINGS</button>"));
+    assert!(!web_index_html.contains("#7da868"));
     let start_rects = start_menu_button_rects(&grid);
-    assert_eq!(start_rects[0].top, start_rects[1].top);
-    assert!(start_rects[0].right < start_rects[1].left);
-    assert!(start_rects[1].right < start_rects[2].left);
+    assert_eq!(start_rects[0].left, start_rects[1].left);
+    assert!(start_rects[0].bottom < start_rects[1].top);
+    assert!(start_rects[1].bottom < start_rects[2].top);
 
-    // Level select matches web labels & exposes horizontal buttons for every level + back
+    // Level select matches web labels & exposes vertical items for every level + back
     game_state.screen = AppScreen::LevelSelect;
     game_state.menu_index = 0;
     let mut level_frame = String::new();
     render_frame(&game_state, &mut level_frame);
-    for expected in ["LEVEL SELECT", "CHOOSE A RANGE", "[ LEVEL 1 ]", "[ LEVEL 2 ]", "[ BACK ]"] {
+    for expected in ["SELECT LEVEL", "CHOOSE A RANGE", "LEVEL 1", "LEVEL 2", "BACK"] {
         assert!(level_frame.contains(expected), "level select missing {expected}");
         assert!(web_index_html.contains(expected), "web/index.html missing {expected}");
     }
     let level_rects = level_select_button_rects(&grid);
     assert_eq!(level_rects.len(), available_levels().len() + 1);
-    assert_eq!(level_rects[0].top, level_rects[1].top);
-    assert!(level_rects[0].right < level_rects[1].left);
+    assert_eq!(level_rects[0].left, level_rects[1].left);
+    assert!(level_rects[0].bottom < level_rects[1].top);
 
-    // Settings matches web centered panel aesthetic (header, toggle, DONE button)
+    // Settings matches web borderless panel aesthetic (header, toggle, DONE item)
     game_state.screen = AppScreen::Settings;
     game_state.menu_index = 0;
     let mut settings_frame = String::new();
     render_frame(&game_state, &mut settings_frame);
-    for expected in ["SETTINGS", "AIM ARC", "[ ON]", "[ DONE ]"] {
+    for expected in ["SETTINGS", "AIM ARC", "ON", "DONE"] {
         assert!(settings_frame.contains(expected), "settings missing {expected}");
     }
     let settings_rects = settings_button_rects(&grid);
@@ -681,7 +685,7 @@ fn web_bundle_matches_levels_and_avoids_stale_cache_first_sw() {
     let web_index_html =
         std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
     for (level_index, level_entry) in available_levels().iter().enumerate() {
-        let expected_label = format!("[ {} ]", level_entry.label);
+        let expected_label = format!(">{}</button>", level_entry.label);
         let expected_loader = format!("exports.wasm_load_level({level_index})");
         assert!(
             web_index_html.contains(&expected_label),
@@ -727,9 +731,10 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
 
     let mut pause_frame = String::new();
     render_frame(&game_state, &mut pause_frame);
-    for expected in ["PAUSED", "[ RESUME ]", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"] {
+    for expected in ["PAUSED", "RESUME", "RESTART", "MAIN MENU", "QUIT"] {
         assert!(pause_frame.contains(expected), "pause menu missing {expected}");
     }
+    assert!(!pause_frame.contains("[ RESUME ]"));
     let pause_rects = pause_menu_button_rects(&grid);
     assert!(pause_rects[0].bottom < pause_rects[1].top);
     assert!(pause_rects[1].bottom < pause_rects[2].top);
@@ -743,13 +748,7 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     game_state.menu_index = 0;
     let mut level_1_over_frame = String::new();
     render_frame(&game_state, &mut level_1_over_frame);
-    for expected in [
-        "ROUND OVER",
-        "[ NEXT LEVEL ]",
-        "[ RESTART ]",
-        "[ MAIN MENU ]",
-        "[ QUIT ]",
-    ] {
+    for expected in ["ROUND OVER", "NEXT LEVEL", "RESTART", "MAIN MENU", "QUIT"] {
         assert!(
             level_1_over_frame.contains(expected),
             "level 1 round-over missing {expected}"
@@ -764,8 +763,8 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     game_state.menu_index = 0;
     let mut level_4_over_frame = String::new();
     render_frame(&game_state, &mut level_4_over_frame);
-    assert!(!level_4_over_frame.contains("[ NEXT LEVEL ]"));
-    for expected in ["ROUND OVER", "[ RESTART ]", "[ MAIN MENU ]", "[ QUIT ]"] {
+    assert!(!level_4_over_frame.contains("NEXT LEVEL"));
+    for expected in ["ROUND OVER", "RESTART", "MAIN MENU", "QUIT"] {
         assert!(
             level_4_over_frame.contains(expected),
             "level 4 round-over missing {expected}"
@@ -773,17 +772,17 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     }
     assert_eq!(round_over_button_rects(&grid, false).len(), 3);
 
-    // Web UI exposes the same pause & round-over options without duplicate green primary class
+    // Web UI exposes the same pause & round-over options without duplicate primary class
     let web_index_html =
         std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
     for expected in [
         "pause-backdrop",
         "round-over-backdrop",
-        "[ RESUME ]",
-        "[ NEXT LEVEL ]",
-        "[ RESTART ]",
-        "[ MAIN MENU ]",
-        "[ QUIT ]",
+        ">RESUME</button>",
+        ">NEXT LEVEL</button>",
+        ">RESTART</button>",
+        ">MAIN MENU</button>",
+        ">QUIT</button>",
     ] {
         assert!(
             web_index_html.contains(expected),
