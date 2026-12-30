@@ -52,7 +52,7 @@
       right: max(12px, env(safe-area-inset-right));
       display: flex;
       gap: 6px;
-      z-index: 30;
+      z-index: 38;
     }
     .icon-button {
       width: 44px;
@@ -378,6 +378,8 @@
       width: 100%;
       display: flex;
       justify-content: space-between;
+      align-items: center;
+      padding-right: 48px;
       font-size: 11px;
       letter-spacing: 0.12em;
       color: var(--text-muted);
@@ -885,7 +887,9 @@
         const modalBlocking = isSettingsOpen || isPausedOpen || isRoundOverOpen || isMoveModeActive;
         const showJoystickNow = joystickSettings.visible && ((isGameStarted && !modalBlocking) || isMoveModeActive);
         joystickBase.style.display = showJoystickNow ? "flex" : "none";
-        topButtons.style.display = isGameStarted && !isRoundOverOpen ? "flex" : "none";
+        topButtons.style.display = !isRoundOverOpen ? "flex" : "none";
+        settingsButton.style.display = isGameStarted ? "flex" : "none";
+        pauseButton.style.display = isGameStarted ? "flex" : "none";
         startScreen.classList.toggle(
           "hidden",
           isGameStarted || isLevelSelectOpen || isSettingsOpen || isMoveModeActive
