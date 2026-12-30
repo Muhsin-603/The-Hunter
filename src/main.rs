@@ -8,12 +8,14 @@ use crossterm::event::{
 };
 use crossterm::execute;
 use crossterm::terminal::{
-    disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
+    disable_raw_mode, enable_raw_mode, size, Clear, ClearType, EnterAlternateScreen,
+    LeaveAlternateScreen,
 };
 
 use the_hunter::assets::{
-    level_select_button_rects, pause_menu_button_rects, render_frame, round_over_button_rects,
-    settings_button_rects, start_menu_button_rects,
+    compute_terminal_viewport, level_select_button_rects, map_terminal_point_to_grid,
+    pause_menu_button_rects, render_frame_scaled, round_over_button_rects, settings_button_rects,
+    start_menu_button_rects,
 };
 use the_hunter::engine::{AppScreen, GameState};
 use the_hunter::levels::{available_levels, LevelConfig};
@@ -42,6 +44,7 @@ fn main() -> io::Result<()> {
     game_state.screen = AppScreen::StartMenu;
     let mut frame_buffer = String::with_capacity(32768);
     let mut standard_output = io::stdout();
+    let (mut term_cols, mut term_rows) = size().unwrap_or((120, 30));
 
     let target_frame_duration = Duration::from_millis(33);
     let mut previous_tick_time = Instant::now();
@@ -49,23 +52,35 @@ fn main() -> io::Result<()> {
     loop {
         while poll(Duration::ZERO)? {
             match read()? {
+                Event::Resize(new_cols, new_rows) => {
+                    term_cols = new_cols;
+                    term_rows = new_rows;
+                    execute!(standard_output, Clear(ClearType::All), MoveTo(0, 0))?;
+                }
                 Event::Mouse(mouse_event) => {
                     let grid = &game_state.config.grid;
+                    let viewport = compute_terminal_viewport(grid, term_cols, term_rows);
+                    let (mouse_col, mouse_row) = map_terminal_point_to_grid(
+                        mouse_event.column,
+                        mouse_event.row,
+                        grid,
+                        viewport,
+                    );
                     if game_state.screen == AppScreen::StartMenu {
                         let rects = start_menu_button_rects(grid);
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
-                            if rects[0].contains(mouse_event.column, mouse_event.row) {
+                            if rects[0].contains(mouse_col, mouse_row) {
                                 game_state.screen = AppScreen::LevelSelect;
                                 game_state.menu_index = 0;
-                            } else if rects[1].contains(mouse_event.column, mouse_event.row) {
+                            } else if rects[1].contains(mouse_col, mouse_row) {
                                 game_state.screen = AppScreen::Settings;
                                 game_state.menu_index = 0;
-                            } else if rects[2].contains(mouse_event.column, mouse_event.row) {
+                            } else if rects[2].contains(mouse_col, mouse_row) {
                                 return Ok(());
                             }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
                             for (index, rect) in rects.iter().enumerate() {
-                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                if rect.contains(mouse_col, mouse_row) {
                                     game_state.menu_index = index;
                                 }
                             }
@@ -77,7 +92,7 @@ fn main() -> io::Result<()> {
                         let rects = level_select_button_rects(grid);
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
                             for (index, rect) in rects.iter().enumerate() {
-                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                if rect.contains(mouse_col, mouse_row) {
                                     if index < levels.len() {
                                         game_state.load_level_index(index);
                                     } else {
@@ -89,7 +104,7 @@ fn main() -> io::Result<()> {
                             }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
                             for (index, rect) in rects.iter().enumerate() {
-                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                if rect.contains(mouse_col, mouse_row) {
                                     game_state.menu_index = index;
                                 }
                             }
@@ -99,20 +114,20 @@ fn main() -> io::Result<()> {
                     if game_state.screen == AppScreen::Paused {
                         let rects = pause_menu_button_rects(grid);
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
-                            if rects[0].contains(mouse_event.column, mouse_event.row) {
+                            if rects[0].contains(mouse_col, mouse_row) {
                                 game_state.resume();
-                            } else if rects[1].contains(mouse_event.column, mouse_event.row) {
+                            } else if rects[1].contains(mouse_col, mouse_row) {
                                 game_state.reset();
-                            } else if rects[2].contains(mouse_event.column, mouse_event.row) {
+                            } else if rects[2].contains(mouse_col, mouse_row) {
                                 game_state.reset();
                                 game_state.screen = AppScreen::StartMenu;
                                 game_state.menu_index = 0;
-                            } else if rects[3].contains(mouse_event.column, mouse_event.row) {
+                            } else if rects[3].contains(mouse_col, mouse_row) {
                                 return Ok(());
                             }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
                             for (index, rect) in rects.iter().enumerate() {
-                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                if rect.contains(mouse_col, mouse_row) {
                                     game_state.menu_index = index;
                                 }
                             }
@@ -124,7 +139,7 @@ fn main() -> io::Result<()> {
                         let rects = round_over_button_rects(grid, next_level.is_some());
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
                             for (index, rect) in rects.iter().enumerate() {
-                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                if rect.contains(mouse_col, mouse_row) {
                                     let action_index = if next_level.is_some() { index } else { index + 1 };
                                     match action_index {
                                         0 => {
@@ -145,7 +160,7 @@ fn main() -> io::Result<()> {
                             }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
                             for (index, rect) in rects.iter().enumerate() {
-                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                if rect.contains(mouse_col, mouse_row) {
                                     game_state.menu_index = index;
                                 }
                             }
@@ -155,15 +170,15 @@ fn main() -> io::Result<()> {
                     if game_state.screen == AppScreen::Settings {
                         let rects = settings_button_rects(grid);
                         if matches!(mouse_event.kind, MouseEventKind::Down(MouseButton::Left)) {
-                            if rects[0].contains(mouse_event.column, mouse_event.row) {
+                            if rects[0].contains(mouse_col, mouse_row) {
                                 game_state.show_aim_arc = !game_state.show_aim_arc;
-                            } else if rects[1].contains(mouse_event.column, mouse_event.row) {
+                            } else if rects[1].contains(mouse_col, mouse_row) {
                                 game_state.screen = AppScreen::StartMenu;
                                 game_state.menu_index = 1;
                             }
                         } else if matches!(mouse_event.kind, MouseEventKind::Moved) {
                             for (index, rect) in rects.iter().enumerate() {
-                                if rect.contains(mouse_event.column, mouse_event.row) {
+                                if rect.contains(mouse_col, mouse_row) {
                                     game_state.menu_index = index;
                                 }
                             }
@@ -172,7 +187,7 @@ fn main() -> io::Result<()> {
                     }
                     match mouse_event.kind {
                         MouseEventKind::Moved | MouseEventKind::Drag(MouseButton::Left) => {
-                            game_state.aim_from_cursor(mouse_event.column, mouse_event.row);
+                            game_state.aim_from_cursor(mouse_col, mouse_row);
                         }
                         MouseEventKind::Down(MouseButton::Left) => game_state.start_charge(),
                         MouseEventKind::Up(MouseButton::Left) => game_state.release_fire(),
@@ -353,7 +368,14 @@ fn main() -> io::Result<()> {
         previous_tick_time = current_time;
         game_state.tick(delta_seconds);
 
-        render_frame(&game_state, &mut frame_buffer);
+        if let Ok((live_cols, live_rows)) = size() {
+            if live_cols != term_cols || live_rows != term_rows {
+                term_cols = live_cols;
+                term_rows = live_rows;
+                execute!(standard_output, Clear(ClearType::All), MoveTo(0, 0))?;
+            }
+        }
+        render_frame_scaled(&game_state, &mut frame_buffer, term_cols, term_rows);
         execute!(standard_output, MoveTo(0, 0))?;
         standard_output.write_all(frame_buffer.as_bytes())?;
         standard_output.flush()?;

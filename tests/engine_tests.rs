@@ -1,5 +1,6 @@
 use the_hunter::assets::{
-    level_select_button_rects, pause_menu_button_rects, render_frame, round_over_button_rects,
+    compute_terminal_viewport, level_select_button_rects, map_terminal_point_to_grid,
+    pause_menu_button_rects, render_frame, render_frame_scaled, round_over_button_rects,
     settings_button_rects, start_menu_button_rects,
 };
 use the_hunter::engine::{
@@ -2013,6 +2014,98 @@ fn deploy_pages_workflow_separates_upload_and_deploy_jobs() {
             );
         }
     }
+}
+
+#[test]
+fn nocked_arrow_only_renders_at_full_draw() {
+    let mut game_state = GameState::new(LevelConfig::level_1());
+    game_state.screen = AppScreen::Playing;
+    game_state.show_aim_arc = false;
+    game_state.charging = true;
+
+    let mut frame_early = String::new();
+    game_state.power = 0.25; // Charging(0)
+    render_frame(&game_state, &mut frame_early);
+    assert!(
+        !frame_early.contains("234;240;245") && !frame_early.contains("182;190;198"),
+        "nocked arrow must not render during early draw Charging(0)"
+    );
+
+    let mut frame_mid = String::new();
+    game_state.power = 0.6; // Charging(1)
+    render_frame(&game_state, &mut frame_mid);
+    assert!(
+        !frame_mid.contains("234;240;245") && !frame_mid.contains("182;190;198"),
+        "nocked arrow must not render during mid draw Charging(1)"
+    );
+
+    let mut frame_full = String::new();
+    game_state.power = 0.85; // Charging(2)
+    render_frame(&game_state, &mut frame_full);
+    assert!(
+        frame_full.contains("234;240;245") || frame_full.contains("182;190;198"),
+        "nocked arrow must render once draw reaches full draw Charging(2)"
+    );
+    // Broadhead aligns cleanly with the bow hand row (archer_row - 4..=-3)
+    let (_, archer_row) = project_iso(game_state.config.archer_pos, &game_state.config.grid);
+    let broadhead_row = frame_full
+        .split("\r\n")
+        .position(|line| line.contains("234;240;245") || line.contains("182;190;198"))
+        .expect("full-draw frame must contain nocked broadhead row") as i32;
+    assert!(
+        broadhead_row >= archer_row - 4,
+        "nocked arrow should align with archer hand row (got row {broadhead_row}, archer_row {archer_row})"
+    );
+}
+
+#[test]
+fn terminal_viewport_scales_centers_and_maps_mouse_coordinates() {
+    let grid = GridConfig::default();
+
+    // Exact 120x30 keeps 1:1 viewport and byte-for-byte identical output
+    let exact = compute_terminal_viewport(&grid, 120, 30);
+    assert_eq!((exact.offset_col, exact.offset_row, exact.width, exact.height), (0, 0, 120, 30));
+
+    let game_state = GameState::new(LevelConfig::level_1());
+    let mut base_frame = String::new();
+    let mut scaled_exact = String::new();
+    render_frame(&game_state, &mut base_frame);
+    render_frame_scaled(&game_state, &mut scaled_exact, 120, 30);
+    assert_eq!(base_frame, scaled_exact);
+
+    // Ultrawide 240x30 pillarboxes with centered 120x30 viewport
+    let wide = compute_terminal_viewport(&grid, 240, 30);
+    assert_eq!((wide.offset_col, wide.offset_row, wide.width, wide.height), (60, 0, 120, 30));
+    assert_eq!(map_terminal_point_to_grid(60, 0, &grid, wide), (0, 0));
+    assert_eq!(map_terminal_point_to_grid(179, 29, &grid, wide), (119, 29));
+
+    // Tall 120x60 letterboxes with centered 120x30 viewport
+    let tall = compute_terminal_viewport(&grid, 120, 60);
+    assert_eq!((tall.offset_col, tall.offset_row, tall.width, tall.height), (0, 15, 120, 30));
+    assert_eq!(map_terminal_point_to_grid(0, 15, &grid, tall), (0, 0));
+
+    // Small 80x20 shows clean resize prompt instead of wrapping or doubling characters
+    let small = compute_terminal_viewport(&grid, 80, 20);
+    assert_eq!((small.width, small.height), (0, 0));
+    let mut small_frame = String::new();
+    render_frame_scaled(&game_state, &mut small_frame, 80, 20);
+    assert_eq!(small_frame.split("\r\n").count(), 20);
+    assert!(small_frame.contains("Resize terminal to at least 120x30"));
+
+    // Larger 200x50 keeps crisp 1:1 120x30 frame with zero duplicated HUD characters
+    let mut large_frame = String::new();
+    render_frame_scaled(&game_state, &mut large_frame, 200, 50);
+    assert_eq!(large_frame.split("\r\n").count(), 50);
+    assert!(large_frame.contains("SCORE:  0"));
+    assert!(!large_frame.contains("SCOORE"));
+
+    // Zero-size terminal resize never panics or divides by zero
+    let zero = compute_terminal_viewport(&grid, 0, 0);
+    assert_eq!((zero.width, zero.height), (0, 0));
+    assert_eq!(map_terminal_point_to_grid(10, 10, &grid, zero), (0, 0));
+    let mut zero_frame = String::new();
+    render_frame_scaled(&game_state, &mut zero_frame, 0, 0);
+    assert!(zero_frame.is_empty());
 }
 
 #[test]

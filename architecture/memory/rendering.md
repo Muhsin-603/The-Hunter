@@ -28,5 +28,5 @@ Pure rendering into a single pre-allocated ANSI `String` (flushed once per tick 
 - Row 0 left: `SCORE | ARROWS | WIND | HIT`.
 - Row 0 right: rectangular `█`/`░` white-gradient `PWR` and `HLD` bars.
 - Bottom row: `AIM(yaw,pitch) | LClick/Space:Draw  Mouse/WASD:Aim  Esc/P:Pause`.
-- Flying/stuck/nocked arrows: `draw_rotated_arrow` bends with speed flex wave and embeds into target face using `local_offset`. When charging, a nocked arrow draws right before the archer sprite (pulled back with `power`); `draw_flying_arrow` also runs before `draw_archer` so launched arrows pass behind the bow while staying in front of world sprites.
-- Entry points: `render_frame_with_modals(state, out, draw_modals)` and `render_frame(state, out)` (`draw_modals = true`).
+- Flying/stuck/nocked arrows: `draw_rotated_arrow` bends with speed flex wave and embeds into target face using `local_offset`. Only at full draw (`ArcherPose::Charging(2)`, `power >= 0.75`), a nocked arrow draws right **before** the archer sprite (behind the bow at `spawn_position.z + 0.2`, `tip_advance = 0.65`); `draw_flying_arrow` also runs before `draw_archer` so launched arrows pass behind the bow while staying in front of world sprites.
+- Entry points: `render_frame_with_modals(state, out, draw_modals)`, `render_frame(state, out)` (`draw_modals = true`), and `render_frame_scaled(state, out, term_cols, term_rows)` (crisp 1:1 centered `120x30` viewport with `#0c0c0e` fill for native `.exe`, plus a clean resize prompt when smaller than `120x30`).

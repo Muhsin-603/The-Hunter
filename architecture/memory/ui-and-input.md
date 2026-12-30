@@ -12,7 +12,7 @@
 - `Round Over`: centered double-outlined modal (`ROUND OVER` / `SCORE: N`), conditional `[ NEXT LEVEL ]` (only when `next_level_index().is_some()`), `[ RESTART ]`, `[ MAIN MENU ]`, `[ QUIT ]`.
 
 ## Shared Hit-Test Rects (`.exe`)
-`src/assets.rs` exports `UiRect` + `start_menu_button_rects`, `level_select_button_rects`, `settings_button_rects`, `pause_menu_button_rects`, `round_over_button_rects`. `src/main.rs` uses them verbatim so mouse clicks never drift from rendered buttons.
+`src/assets.rs` exports `UiRect` + `start_menu_button_rects`, `level_select_button_rects`, `settings_button_rects`, `pause_menu_button_rects`, `round_over_button_rects`. `src/main.rs` maps mouse coordinates through `compute_terminal_viewport` / `map_terminal_point_to_grid` (crisp 1:1 centered `120x30`, resize prompt below `120x30`) and updates/clears on `Event::Resize` + per-frame `size()` refresh so menus and aiming stay accurate at any window size.
 
 ## Controls & Anti-Overlap Rules
 - Direct in-game quit (`Q`) and reset (`R`) removed. During play, `Esc`/`P`/`Q` (or web top-right `II` button) opens Pause menu.

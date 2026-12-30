@@ -941,9 +941,9 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         archer_visual_fade,
     );
 
-    // Draw nocked arrow behind the bow sprite so the wood bow overlaps the shaft as it draws back
+    // Draw nocked arrow behind the bow sprite only at full draw so early draw frames stay clean
     if game_state.screen == AppScreen::Playing
-        && game_state.charging
+        && game_state.archer_pose() == ArcherPose::Charging(2)
         && game_state.arrow.is_none()
         && !game_state.round_over
         && !game_state.archer_dead
@@ -959,13 +959,12 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
             + preview_velocity.z.powi(2))
         .sqrt()
         .max(1e-4);
-        // Shift anchor slightly ahead of the bow grip so the shaft sits behind the bow while the broadhead protrudes past it
-        let tip_advance = 0.85 - game_state.power.clamp(0.0, 1.0) * 0.4;
+        let tip_advance = 0.65;
         let spawn_position = game_state.arrow_spawn_pos();
         let nocked_position = Vec3::new(
             spawn_position.x + (preview_velocity.x / speed) * tip_advance,
             spawn_position.y + (preview_velocity.y / speed) * tip_advance,
-            spawn_position.z + (preview_velocity.z / speed) * tip_advance,
+            spawn_position.z + 0.2 + (preview_velocity.z / speed) * tip_advance,
         );
         let nocked_arrow = Arrow {
             pos: nocked_position,
@@ -1334,7 +1333,58 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
     canvas.write_str(0, hud_bottom_row, &bottom_hud_text, 200);
 }
 
-fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
+/// Crisp 1:1 centered viewport rectangle inside a native terminal window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalViewport {
+    pub offset_col: u16,
+    pub offset_row: u16,
+    pub width: u16,
+    pub height: u16,
+}
+
+/// Centers `grid` (`120x30` default) at exact 1:1 inside `(term_cols, term_rows)`.
+/// Returns `width = 0, height = 0` when the terminal is smaller than `grid`.
+pub fn compute_terminal_viewport(
+    grid: &GridConfig,
+    term_cols: u16,
+    term_rows: u16,
+) -> TerminalViewport {
+    if term_cols < grid.width as u16 || term_rows < grid.height as u16 {
+        return TerminalViewport {
+            offset_col: 0,
+            offset_row: 0,
+            width: 0,
+            height: 0,
+        };
+    }
+    TerminalViewport {
+        offset_col: (term_cols - grid.width as u16) / 2,
+        offset_row: (term_rows - grid.height as u16) / 2,
+        width: grid.width as u16,
+        height: grid.height as u16,
+    }
+}
+
+/// Maps a terminal mouse cell `(term_col, term_row)` back into the logical `grid` coordinates.
+pub fn map_terminal_point_to_grid(
+    term_col: u16,
+    term_row: u16,
+    grid: &GridConfig,
+    viewport: TerminalViewport,
+) -> (u16, u16) {
+    if viewport.width == 0 || viewport.height == 0 || grid.width == 0 || grid.height == 0 {
+        return (0, 0);
+    }
+    let grid_col = term_col
+        .saturating_sub(viewport.offset_col)
+        .min(grid.width.saturating_sub(1) as u16);
+    let grid_row = term_row
+        .saturating_sub(viewport.offset_row)
+        .min(grid.height.saturating_sub(1) as u16);
+    (grid_col, grid_row)
+}
+
+fn resolve_canvas_cell(canvas: &MixedCanvas, column: usize, row: usize) -> (char, RgbColor, RgbColor) {
     const BRAILLE_DOT_BITS: [(usize, usize, u8); 8] = [
         (0, 0, 0x01),
         (0, 1, 0x02),
@@ -1346,6 +1396,73 @@ fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
         (1, 3, 0x80),
     ];
 
+    if let Some((overlay_char, overlay_fg, overlay_bg)) =
+        canvas.overlay_cells[row * canvas.width + column]
+    {
+        (
+            overlay_char,
+            overlay_fg,
+            overlay_bg.unwrap_or(TERMINAL_BACKGROUND_COLOR),
+        )
+    } else {
+        let mut braille_mask = 0u8;
+        let mut brightest_dot_luminance = 0u8;
+        let base_dot_x = column * 2;
+        let base_dot_y = row * 4;
+        for &(dot_offset_x, dot_offset_y, bit_flag) in &BRAILLE_DOT_BITS {
+            let dot_luminance = canvas.braille_dot_luminances
+                [(base_dot_y + dot_offset_y) * canvas.dot_width + (base_dot_x + dot_offset_x)];
+            if dot_luminance > 0 {
+                braille_mask |= bit_flag;
+                if dot_luminance > brightest_dot_luminance {
+                    brightest_dot_luminance = dot_luminance;
+                }
+            }
+        }
+        if braille_mask == 0 {
+            (' ', (0, 0, 0), TERMINAL_BACKGROUND_COLOR)
+        } else {
+            (
+                char::from_u32(0x2800 + braille_mask as u32).unwrap_or(' '),
+                (
+                    brightest_dot_luminance,
+                    brightest_dot_luminance,
+                    brightest_dot_luminance,
+                ),
+                TERMINAL_BACKGROUND_COLOR,
+            )
+        }
+    }
+}
+
+fn push_ansi_cell(
+    frame_output: &mut String,
+    character: char,
+    foreground_color: RgbColor,
+    background_color: RgbColor,
+    last_foreground_color: &mut Option<RgbColor>,
+    last_background_color: &mut RgbColor,
+) {
+    if *last_background_color != background_color {
+        let _ = write!(
+            frame_output,
+            "\x1b[48;2;{};{};{}m",
+            background_color.0, background_color.1, background_color.2
+        );
+        *last_background_color = background_color;
+    }
+    if character != ' ' && *last_foreground_color != Some(foreground_color) {
+        let _ = write!(
+            frame_output,
+            "\x1b[38;2;{};{};{}m",
+            foreground_color.0, foreground_color.1, foreground_color.2
+        );
+        *last_foreground_color = Some(foreground_color);
+    }
+    frame_output.push(character);
+}
+
+fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
     let mut last_foreground_color: Option<RgbColor> = None;
     let mut last_background_color: RgbColor = TERMINAL_BACKGROUND_COLOR;
     let _ = write!(
@@ -1357,64 +1474,117 @@ fn encode_mixed_ansi(canvas: &MixedCanvas, frame_output: &mut String) {
     for row in 0..canvas.height {
         for column in 0..canvas.width {
             let (character, foreground_color, background_color) =
-                if let Some((overlay_char, overlay_fg, overlay_bg)) =
-                    canvas.overlay_cells[row * canvas.width + column]
-                {
-                    (
-                        overlay_char,
-                        overlay_fg,
-                        overlay_bg.unwrap_or(TERMINAL_BACKGROUND_COLOR),
-                    )
-                } else {
-                    let mut braille_mask = 0u8;
-                    let mut brightest_dot_luminance = 0u8;
-                    let base_dot_x = column * 2;
-                    let base_dot_y = row * 4;
-                    for &(dot_offset_x, dot_offset_y, bit_flag) in &BRAILLE_DOT_BITS {
-                        let dot_luminance = canvas.braille_dot_luminances
-                            [(base_dot_y + dot_offset_y) * canvas.dot_width
-                                + (base_dot_x + dot_offset_x)];
-                        if dot_luminance > 0 {
-                            braille_mask |= bit_flag;
-                            if dot_luminance > brightest_dot_luminance {
-                                brightest_dot_luminance = dot_luminance;
-                            }
-                        }
-                    }
-                    if braille_mask == 0 {
-                        (' ', (0, 0, 0), TERMINAL_BACKGROUND_COLOR)
-                    } else {
-                        (
-                            char::from_u32(0x2800 + braille_mask as u32).unwrap_or(' '),
-                            (
-                                brightest_dot_luminance,
-                                brightest_dot_luminance,
-                                brightest_dot_luminance,
-                            ),
-                            TERMINAL_BACKGROUND_COLOR,
-                        )
-                    }
-                };
-
-            if last_background_color != background_color {
-                let _ = write!(
-                    frame_output,
-                    "\x1b[48;2;{};{};{}m",
-                    background_color.0, background_color.1, background_color.2
-                );
-                last_background_color = background_color;
-            }
-            if character != ' ' && last_foreground_color != Some(foreground_color) {
-                let _ = write!(
-                    frame_output,
-                    "\x1b[38;2;{};{};{}m",
-                    foreground_color.0, foreground_color.1, foreground_color.2
-                );
-                last_foreground_color = Some(foreground_color);
-            }
-            frame_output.push(character);
+                resolve_canvas_cell(canvas, column, row);
+            push_ansi_cell(
+                frame_output,
+                character,
+                foreground_color,
+                background_color,
+                &mut last_foreground_color,
+                &mut last_background_color,
+            );
         }
         if row + 1 < canvas.height {
+            frame_output.push_str("\r\n");
+        }
+    }
+    frame_output.push_str("\x1b[0m");
+}
+
+fn encode_mixed_ansi_centered(
+    canvas: &MixedCanvas,
+    viewport: TerminalViewport,
+    term_cols: u16,
+    term_rows: u16,
+    frame_output: &mut String,
+) {
+    let mut last_foreground_color: Option<RgbColor> = None;
+    let mut last_background_color: RgbColor = TERMINAL_BACKGROUND_COLOR;
+    let _ = write!(
+        frame_output,
+        "\x1b[48;2;{};{};{}m",
+        TERMINAL_BACKGROUND_COLOR.0, TERMINAL_BACKGROUND_COLOR.1, TERMINAL_BACKGROUND_COLOR.2
+    );
+
+    let viewport_end_col = viewport.offset_col.saturating_add(viewport.width);
+    let viewport_end_row = viewport.offset_row.saturating_add(viewport.height);
+
+    for term_row in 0..term_rows {
+        let in_row_band = term_row >= viewport.offset_row && term_row < viewport_end_row;
+        let source_row = if in_row_band {
+            (term_row - viewport.offset_row) as usize
+        } else {
+            0
+        };
+        for term_col in 0..term_cols {
+            let (character, foreground_color, background_color) = if in_row_band
+                && term_col >= viewport.offset_col
+                && term_col < viewport_end_col
+            {
+                let source_col = (term_col - viewport.offset_col) as usize;
+                resolve_canvas_cell(canvas, source_col, source_row)
+            } else {
+                (' ', (0, 0, 0), TERMINAL_BACKGROUND_COLOR)
+            };
+            push_ansi_cell(
+                frame_output,
+                character,
+                foreground_color,
+                background_color,
+                &mut last_foreground_color,
+                &mut last_background_color,
+            );
+        }
+        if term_row + 1 < term_rows {
+            frame_output.push_str("\r\n");
+        }
+    }
+    frame_output.push_str("\x1b[0m");
+}
+
+fn encode_resize_prompt(
+    grid: &GridConfig,
+    term_cols: u16,
+    term_rows: u16,
+    frame_output: &mut String,
+) {
+    if term_cols == 0 || term_rows == 0 {
+        return;
+    }
+    let message = format!(
+        "Resize terminal to at least {}x{} (current: {}x{})",
+        grid.width, grid.height, term_cols, term_rows
+    );
+    let target_row = term_rows / 2;
+    let visible_len = message.len().min(term_cols as usize);
+    let start_col = (term_cols as usize - visible_len) / 2;
+    let _ = write!(
+        frame_output,
+        "\x1b[48;2;{};{};{}m\x1b[38;2;{};{};{}m",
+        TERMINAL_BACKGROUND_COLOR.0,
+        TERMINAL_BACKGROUND_COLOR.1,
+        TERMINAL_BACKGROUND_COLOR.2,
+        UI_TEXT_MAIN.0,
+        UI_TEXT_MAIN.1,
+        UI_TEXT_MAIN.2
+    );
+    for row in 0..term_rows {
+        if row == target_row {
+            for _ in 0..start_col {
+                frame_output.push(' ');
+            }
+            for ch in message.chars().take(visible_len) {
+                frame_output.push(ch);
+            }
+            for _ in (start_col + visible_len)..(term_cols as usize) {
+                frame_output.push(' ');
+            }
+        } else {
+            for _ in 0..(term_cols as usize) {
+                frame_output.push(' ');
+            }
+        }
+        if row + 1 < term_rows {
             frame_output.push_str("\r\n");
         }
     }
@@ -1877,12 +2047,7 @@ fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
 
 /// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD in one atomic frame,
 /// optionally drawing terminal pause/round-over modals (suppressed on web where HTML overlays render them).
-pub fn render_frame_with_modals(
-    game_state: &GameState,
-    frame_output: &mut String,
-    draw_modals: bool,
-) {
-    frame_output.clear();
+fn build_game_canvas(game_state: &GameState, draw_modals: bool) -> MixedCanvas {
     let grid = &game_state.config.grid;
     let mut canvas = MixedCanvas::new(grid.width, grid.height);
 
@@ -1916,10 +2081,49 @@ pub fn render_frame_with_modals(
             }
         }
     }
+    canvas
+}
+
+/// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD in one atomic frame,
+/// optionally drawing terminal pause/round-over modals (suppressed on web where HTML overlays render them).
+pub fn render_frame_with_modals(
+    game_state: &GameState,
+    frame_output: &mut String,
+    draw_modals: bool,
+) {
+    frame_output.clear();
+    let canvas = build_game_canvas(game_state, draw_modals);
     encode_mixed_ansi(&canvas, frame_output);
 }
 
 /// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD + modals in one atomic frame.
 pub fn render_frame(game_state: &GameState, frame_output: &mut String) {
     render_frame_with_modals(game_state, frame_output, true);
+}
+
+/// Renders the logical `120x30` frame centered at crisp 1:1 inside `(term_cols, term_rows)`,
+/// or shows a clean resize prompt when the terminal is smaller than `120x30`.
+pub fn render_frame_scaled(
+    game_state: &GameState,
+    frame_output: &mut String,
+    term_cols: u16,
+    term_rows: u16,
+) {
+    frame_output.clear();
+    let grid = &game_state.config.grid;
+    let viewport = compute_terminal_viewport(grid, term_cols, term_rows);
+    if viewport.width == 0 || viewport.height == 0 {
+        encode_resize_prompt(grid, term_cols, term_rows, frame_output);
+        return;
+    }
+    let canvas = build_game_canvas(game_state, true);
+    if viewport.offset_col == 0
+        && viewport.offset_row == 0
+        && viewport.width as usize == canvas.width
+        && viewport.height as usize == canvas.height
+    {
+        encode_mixed_ansi(&canvas, frame_output);
+    } else {
+        encode_mixed_ansi_centered(&canvas, viewport, term_cols, term_rows, frame_output);
+    }
 }
