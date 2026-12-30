@@ -1,8 +1,9 @@
 use std::fmt::Write;
 
 use crate::engine::{
-    arrow_screen_angle, comic_shake, knight_fall_to_knees_progress, project_iso, project_iso_f,
-    wind_at, AppScreen, ArcherPose, GameState, KnightHairVariant, KnightPhase, SeagullPhase, Vec3,
+    arrow_screen_angle, comic_shake, knight_fall_to_knees_progress, launch_velocity, project_iso,
+    project_iso_f, wind_at, AppScreen, ArcherPose, Arrow, GameState, KnightHairVariant,
+    KnightPhase, SeagullPhase, Vec3,
 };
 use crate::levels::{available_levels, GridConfig, LevelMode, TargetSprite};
 
@@ -940,6 +941,40 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
         archer_visual_fade,
     );
 
+    // Draw nocked arrow behind the bow sprite so the wood bow overlaps the shaft as it draws back
+    if game_state.screen == AppScreen::Playing
+        && game_state.charging
+        && game_state.arrow.is_none()
+        && !game_state.round_over
+        && !game_state.archer_dead
+    {
+        let preview_velocity = launch_velocity(
+            game_state.yaw,
+            game_state.pitch,
+            game_state.power,
+            game_state.config.max_speed,
+        );
+        let speed = (preview_velocity.x.powi(2)
+            + preview_velocity.y.powi(2)
+            + preview_velocity.z.powi(2))
+        .sqrt()
+        .max(1e-4);
+        // Shift anchor slightly ahead of the bow grip so the shaft sits behind the bow while the broadhead protrudes past it
+        let tip_advance = 0.85 - game_state.power.clamp(0.0, 1.0) * 0.4;
+        let spawn_position = game_state.arrow_spawn_pos();
+        let nocked_position = Vec3::new(
+            spawn_position.x + (preview_velocity.x / speed) * tip_advance,
+            spawn_position.y + (preview_velocity.y / speed) * tip_advance,
+            spawn_position.z + (preview_velocity.z / speed) * tip_advance,
+        );
+        let nocked_arrow = Arrow {
+            pos: nocked_position,
+            vel: preview_velocity,
+        };
+        let nocked_angle = arrow_screen_angle(&nocked_arrow, grid);
+        draw_rotated_arrow(canvas, nocked_position, grid, nocked_angle, 0.0, false);
+    }
+
     // Half-block ranger sprite with olive-green hood color revealed and rest grayscale
     let (shake_column_offset, shake_row_offset) = comic_shake(game_state.time);
     let selected_player_frame = match game_state.archer_pose() {
@@ -1869,8 +1904,8 @@ pub fn render_frame_with_modals(
                     draw_poles_and_seagulls(&mut canvas, game_state);
                 }
             }
-            draw_archer(&mut canvas, game_state);
             draw_flying_arrow(&mut canvas, game_state);
+            draw_archer(&mut canvas, game_state);
             draw_hud(&mut canvas, game_state);
             if draw_modals {
                 if game_state.screen == AppScreen::Paused {

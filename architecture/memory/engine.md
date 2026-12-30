@@ -21,6 +21,7 @@ Pure simulation and projection. Zero `std::io`, zero `crossterm`. Uses angled 3/
 - `aim_from_cursor`:
   - `TargetRange`: solves onto `current_target_pos().x` plane with `+0.11` rad gravity lead.
   - `SeagullPoles`: locks `yaw = 0.0` and solves `(x, z)` directly on `y = 0.0` plane with `+0.09` rad lead.
+- `arrow_spawn_pos()`: bow-hand world offset (`archer_pos + (2.4, 0.0, 1.5)`), used by `aim_from_cursor`, `release_fire`, and `preview_trajectory_with_hit`.
 - `preview_trajectory_with_hit(step_count)`: returns `(points, Option<(points, hit_pos)>, Option<ground_pos>)`. Checks target rings in `TargetRange` (max `x = target.x + 2.0`) and seagulls in `SeagullPoles` (max `x = 22.0`).
 - `arrow_screen_angle`: projected screen-space angle (negative = climbing, positive = falling).
 - `comic_shake(elapsed_seconds)`: deterministic bounded `(-1..=1, -1..=1)` micro-shake bursts.

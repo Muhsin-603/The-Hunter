@@ -2154,6 +2154,53 @@ fn level_4_spawns_five_knights_with_exactly_one_golden() {
     assert_eq!(golden_spawned, 1, "Level 4 must include exactly 1 golden knight");
 }
 
+#[test]
+fn arrow_spawns_at_bow_hand_and_renders_nocked_arrow_behind_bow() {
+    let level_1 = LevelConfig::level_1();
+    let mut game_state = GameState::new(level_1);
+    let spawn_pos = game_state.arrow_spawn_pos();
+    assert!((spawn_pos.x - (level_1.archer_pos.x + 2.4)).abs() < 1e-4);
+    assert!((spawn_pos.y - level_1.archer_pos.y).abs() < 1e-4);
+    assert!((spawn_pos.z - (level_1.archer_pos.z + 1.5)).abs() < 1e-4);
+
+    // Trajectory preview starts from bow hand, higher than archer_pos
+    let arc_points = game_state.preview_trajectory(10);
+    assert!(!arc_points.is_empty());
+    assert!(
+        arc_points[0].x > level_1.archer_pos.x + 2.0,
+        "preview arc should start at the bow hand downrange"
+    );
+    assert!(
+        arc_points[0].z > level_1.archer_pos.z + 1.2,
+        "preview arc should start raised at the bow hand height"
+    );
+
+    // Charging renders a nocked arrow behind the bow (broadhead/shaft colors appear even with arrow.is_none())
+    game_state.show_aim_arc = false;
+    let mut idle_frame = String::new();
+    render_frame(&game_state, &mut idle_frame);
+
+    game_state.charging = true;
+    game_state.power = 0.85;
+    let mut charging_frame = String::new();
+    render_frame(&game_state, &mut charging_frame);
+    assert_ne!(
+        idle_frame, charging_frame,
+        "charging should render the nocked arrow behind the bow"
+    );
+    assert!(
+        charging_frame.contains("234;240;245") || charging_frame.contains("182;190;198"),
+        "nocked arrow broadhead/collar colors should be visible past the bow"
+    );
+
+    // Firing spawns the arrow directly at the bow hand position
+    game_state.release_fire();
+    let launched_arrow = game_state.arrow.expect("arrow should be in flight after release");
+    assert!((launched_arrow.pos.x - spawn_pos.x).abs() < 1e-4);
+    assert!((launched_arrow.pos.z - spawn_pos.z).abs() < 1e-4);
+}
+
+
 
 
 

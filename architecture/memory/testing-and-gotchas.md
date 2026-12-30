@@ -3,8 +3,8 @@
 ## TDD Workflow
 Write/update failing test in `tests/engine_tests.rs` before editing `src/engine.rs`. Run `cmd /c build-all.bat` to verify all targets stay synced and warning-free.
 
-## Current Test Suite (`tests/engine_tests.rs` — 49 tests)
-- **Ballistics & wind:** `launch_velocity_scales_with_power_and_angles`, `shifting_wind_sine_and_gust_patterns`, `gravity_and_wind_deflect_arrow_in_flight`, `isometric_projection_places_downrange_right_and_down_and_height_up`, `arrow_screen_angle_tracks_climb_apex_and_descent`.
+## Current Test Suite (`tests/engine_tests.rs` — 50 tests)
+- **Ballistics & wind:** `launch_velocity_scales_with_power_and_angles`, `shifting_wind_sine_and_gust_patterns`, `gravity_and_wind_deflect_arrow_in_flight`, `isometric_projection_places_downrange_right_and_down_and_height_up`, `arrow_screen_angle_tracks_climb_apex_and_descent`, `arrow_spawns_at_bow_hand_and_renders_nocked_arrow_behind_bow`.
 - **Targets & scoring:** `concentric_ring_scoring_awards_bullseye_inner_outer_and_miss`, `cursor_aim_at_target_center_predicts_target_hit`, `target_hit_records_stuck_arrow_position_and_impact_angle`, `level_2_floating_target_moves_at_constant_speed_within_bounds`.
 - **Archer & round flow:** `limited_arrows_decrements_and_ends_round`, `archer_pose_transitions_idle_charging_and_release`, `comic_shake_is_bounded_and_triggers_occasionally`, `hold_stamina_drains_faster_at_high_power_and_auto_releases_at_zero`, `round_timer_counts_down_from_fifteen_and_ends_round_at_zero`.
 - **Level 3 seagulls & poles:** `level_3_uses_two_poles_eight_arrows_twenty_five_seconds_and_spawns_every_3s`, `seagull_hit_scoring_and_ground_vanish_free_pole_immediately`, `level_3_cursor_aim_stays_on_seagull_plane_and_arc_renders_in_front`, `level_3_seagulls_alternate_both_directions_and_pick_nearest_pole`.

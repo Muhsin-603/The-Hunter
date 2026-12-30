@@ -28,5 +28,5 @@ Pure rendering into a single pre-allocated ANSI `String` (flushed once per tick 
 - Row 0 left: `SCORE | ARROWS | WIND | HIT`.
 - Row 0 right: rectangular `█`/`░` white-gradient `PWR` and `HLD` bars.
 - Bottom row: `AIM(yaw,pitch) | LClick/Space:Draw  Mouse/WASD:Aim  Esc/P:Pause`.
-- Flying/stuck arrows: `draw_rotated_arrow` bends with speed flex wave and embeds into target face using `local_offset`.
+- Flying/stuck/nocked arrows: `draw_rotated_arrow` bends with speed flex wave and embeds into target face using `local_offset`. When charging, a nocked arrow draws right before the archer sprite (pulled back with `power`); `draw_flying_arrow` also runs before `draw_archer` so launched arrows pass behind the bow while staying in front of world sprites.
 - Entry points: `render_frame_with_modals(state, out, draw_modals)` and `render_frame(state, out)` (`draw_modals = true`).

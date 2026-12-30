@@ -421,6 +421,15 @@ impl GameState {
         target_position_at(&self.config.target, self.time)
     }
 
+    /// World position at the archer's drawn bow hand where arrows nock, launch, and preview arcs start.
+    pub fn arrow_spawn_pos(&self) -> Vec3 {
+        Vec3::new(
+            self.config.archer_pos.x + 2.4,
+            self.config.archer_pos.y,
+            self.config.archer_pos.z + 1.5,
+        )
+    }
+
     /// Maps mouse cursor `(cursor_column, cursor_row)` directly onto the target plane.
     /// In `SeagullPoles` mode, solves directly on the `y = 0.0` range plane where seagulls fly and perch.
     pub fn aim_from_cursor(&mut self, cursor_column: u16, cursor_row: u16) {
@@ -429,6 +438,7 @@ impl GameState {
         let projection_scale = width_scale.min(height_scale).max(0.01);
         let origin_column = self.config.grid.width as f32 * 0.16;
         let origin_row = self.config.grid.height as f32 * 0.56;
+        let spawn_position = self.arrow_spawn_pos();
 
         if matches!(
             self.config.mode,
@@ -439,8 +449,8 @@ impl GameState {
             let aim_height_z =
                 (origin_row + aim_downrange_x * 0.45 * projection_scale - cursor_row as f32)
                     / (2.5 * projection_scale);
-            let downrange_distance = (aim_downrange_x - self.config.archer_pos.x).max(0.5);
-            let vertical_distance = aim_height_z - self.config.archer_pos.z;
+            let downrange_distance = (aim_downrange_x - spawn_position.x).max(0.5);
+            let vertical_distance = aim_height_z - spawn_position.z;
             self.yaw = 0.0;
             self.pitch = (vertical_distance.atan2(downrange_distance) + 0.09).clamp(-0.2, 0.75);
             return;
@@ -454,9 +464,9 @@ impl GameState {
             - cursor_row as f32)
             / (2.5 * projection_scale);
 
-        let downrange_distance = (target_downrange_x - self.config.archer_pos.x).max(0.1);
-        let lateral_distance = aim_lateral_y - self.config.archer_pos.y;
-        let vertical_distance = aim_height_z - self.config.archer_pos.z;
+        let downrange_distance = (target_downrange_x - spawn_position.x).max(0.1);
+        let lateral_distance = aim_lateral_y - spawn_position.y;
+        let vertical_distance = aim_height_z - spawn_position.z;
         let ground_distance = (downrange_distance * downrange_distance
             + lateral_distance * lateral_distance)
             .sqrt();
@@ -508,7 +518,7 @@ impl GameState {
             let initial_velocity =
                 launch_velocity(self.yaw, self.pitch, self.power, self.config.max_speed);
             self.arrow = Some(Arrow {
-                pos: self.config.archer_pos,
+                pos: self.arrow_spawn_pos(),
                 vel: initial_velocity,
             });
             self.power = 0.0;
@@ -798,7 +808,7 @@ impl GameState {
     ) -> (Vec<Vec3>, Option<(u32, Vec3)>, Option<Vec3>) {
         let preview_power = if self.charging { self.power } else { 0.75 };
         let mut simulated_arrow = Arrow {
-            pos: self.config.archer_pos,
+            pos: self.arrow_spawn_pos(),
             vel: launch_velocity(self.yaw, self.pitch, preview_power, self.config.max_speed),
         };
         let current_wind = wind_at(&self.config.wind, self.time);
