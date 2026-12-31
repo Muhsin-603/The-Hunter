@@ -11,6 +11,7 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
 | **Level 3** | `2` | `LEVEL 3` | `SeagullPoles` | `8` | `25.0s` | `3.0s` |
 | **Level 4** | `3` | `LEVEL 4` | `KnightSiege` | `12` | `40.0s` | `3.0s` |
 | **Level 5** | `4` | `LEVEL 5` | `KnightSummonerPair` | `INF` | `60.0s` | `3.0s` |
+| **Level 6** | `5` | `LEVEL 6` | `CubeBoss` | `INF` | `45.0s` | `3.0s` |
 
 ---
 
@@ -92,6 +93,24 @@ Detailed breakdown of every playable level. All level configs, timers, speeds, a
 - **Hitboxes & combat:**
   - Both knights use the Level 4 2-headshot + helmet-pop + shield/foot bounce rules (including golden knight bonus `+20/+50` and max-power golden helmet pop)
   - While the praying knight is kneeling to summon, its hitbox is lower (`foot: 0.0–0.9`, `shield: 0.9–3.2`, `head: 3.2–4.8`); while standing/advancing, it uses the full standing knight hitboxes
+
+---
+
+## Level 6 — The Rotating Cube
+- **Mode:** `CubeBoss` | **Arrows:** `INF` (`max_arrows: 0`) | **Timer:** `45.0s` (`CubeBossConfig`)
+- **Presentation:** No health bar and no boss label in the HUD.
+- **Intro flow:**
+  - Starts with 1 normal Level 4 armored knight (`max_knights: 1`). The `45.0s` timer stays paused until the knight is killed and finishes vanishing.
+  - Once cleared, the rotating 6-face cube slides smoothly from off-screen right (`x = 24.5`) into hover position (`x = 16.5, z = 3.2`), and the `45.0s` countdown begins.
+- **Cube mechanics:**
+  - Slowly rotates in 3D displaying the exact 6 solid face colors from `assets/cube/*.png`: red `(255,72,72)`, blue `(18,155,255)`, lavender `(183,173,242)`, magenta `(185,42,255)`, lime `(159,228,47)`, indigo `(66,54,143)`.
+  - Hitting an intact face shatters it like glass (**`+50`**, colored glass shard particles, brief spin boost, resets the `3.0s` regeneration timer).
+  - Broken faces render as hollow dashed wireframe gaps — subsequent arrows pass straight through a broken face to hit intact faces behind it.
+  - **Movement:** Smoothly drifts in X/Z around `(16.5, 3.2)` (`patrol_amplitude_x: 2.2`, `patrol_amplitude_z: 1.05`, `patrol_speed_x: 1.15`, `patrol_speed_z: 1.75`).
+  - **Regeneration:** If no face is broken for `3.0s`, broken faces regenerate one by one in ascending index order (`0..5`) every `3.0s`.
+- **Win / Timeout:**
+  - Breaking all 6 faces destroys the cube (**`+200`** defeat bonus) and ends the round.
+  - If the `45.0s` timer reaches `0.0s`, the cube spins rapidly, rushes straight through the archer's head (same head-gone + blood splatter + archer fade animation as knight kills), continues straight left off-screen (`x <= -8.0`), and ends the round.
 
 ---
 

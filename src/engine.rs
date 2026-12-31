@@ -205,6 +205,214 @@ pub fn knight_fall_to_knees_progress(vanish_fade_progress: f32) -> f32 {
         .clamp(0.0, 1.0)
 }
 
+/// Exact 6 RGB face colors sampled from `assets/cube/*.png`.
+pub const CUBE_FACE_COLORS: [(u8, u8, u8); 6] = [
+    (255, 72, 72),   // 0: Red (+X)
+    (18, 155, 255),  // 1: Blue (-Z)
+    (183, 173, 242), // 2: Lavender (+Y)
+    (185, 42, 255),  // 3: Magenta (+Z)
+    (159, 228, 47),  // 4: Lime (-X)
+    (66, 54, 143),   // 5: Indigo (-Y)
+];
+
+/// Local-space vertices of each cube face in counter-clockwise outward winding order.
+pub const CUBE_FACE_INDICES: [[usize; 4]; 6] = [
+    [1, 5, 6, 2], // 0: +X (Red)
+    [0, 3, 2, 1], // 1: -Z (Blue)
+    [3, 7, 6, 2], // 2: +Y (Lavender)
+    [4, 5, 6, 7], // 3: +Z (Magenta)
+    [0, 4, 7, 3], // 4: -X (Lime)
+    [0, 1, 5, 4], // 5: -Y (Indigo)
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CubeBossPhase {
+    WaitingForKnight,
+    Entering,
+    Active,
+    TimeoutAttack,
+    Defeated,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CubeBoss {
+    pub pos: Vec3,
+    pub rot_x: f32,
+    pub rot_y: f32,
+    pub rot_z: f32,
+    pub spin_boost: f32,
+    pub faces_intact: [bool; 6],
+    pub regen_idle_timer: f32,
+    pub phase: CubeBossPhase,
+    pub entry_progress: f32,
+    pub death_timer: f32,
+}
+
+impl CubeBoss {
+    pub fn new(config: &crate::levels::CubeBossConfig) -> Self {
+        Self {
+            pos: Vec3::new(config.entry_spawn_x, 0.0, config.hover_z),
+            rot_x: 0.42,
+            rot_y: 0.58,
+            rot_z: 0.12,
+            spin_boost: 0.0,
+            faces_intact: [true; 6],
+            regen_idle_timer: 0.0,
+            phase: CubeBossPhase::WaitingForKnight,
+            entry_progress: 0.0,
+            death_timer: 0.0,
+        }
+    }
+
+    pub fn intact_face_count(&self) -> usize {
+        self.faces_intact.iter().filter(|&&intact| intact).count()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GlassShard {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub color: (u8, u8, u8),
+    pub life: f32,
+    pub max_life: f32,
+}
+
+/// Rotates a local vector by `(rot_x, rot_y, rot_z)` Euler angles.
+pub fn rotate_cube_point(point: Vec3, rot_x: f32, rot_y: f32, rot_z: f32) -> Vec3 {
+    let (sin_x, cos_x) = rot_x.sin_cos();
+    let (sin_y, cos_y) = rot_y.sin_cos();
+    let (sin_z, cos_z) = rot_z.sin_cos();
+
+    // Rotate around X
+    let y1 = point.y * cos_x - point.z * sin_x;
+    let z1 = point.y * sin_x + point.z * cos_x;
+    let x1 = point.x;
+
+    // Rotate around Y
+    let x2 = x1 * cos_y + z1 * sin_y;
+    let z2 = -x1 * sin_y + z1 * cos_y;
+    let y2 = y1;
+
+    // Rotate around Z
+    let x3 = x2 * cos_z - y2 * sin_z;
+    let y3 = x2 * sin_z + y2 * cos_z;
+    Vec3::new(x3, y3, z2)
+}
+
+/// Returns the 8 world-space corner vertices of the rotating cube boss.
+pub fn cube_world_corners(cube: &CubeBoss, half_size: f32) -> [Vec3; 8] {
+    let local_corners = [
+        Vec3::new(-half_size, -half_size, -half_size), // 0
+        Vec3::new(half_size, -half_size, -half_size),  // 1
+        Vec3::new(half_size, half_size, -half_size),   // 2
+        Vec3::new(-half_size, half_size, -half_size),  // 3
+        Vec3::new(-half_size, -half_size, half_size),  // 4
+        Vec3::new(half_size, -half_size, half_size),   // 5
+        Vec3::new(half_size, half_size, half_size),    // 6
+        Vec3::new(-half_size, half_size, half_size),   // 7
+    ];
+    let mut world = [Vec3::new(0.0, 0.0, 0.0); 8];
+    for (idx, local) in local_corners.iter().enumerate() {
+        let rotated = rotate_cube_point(*local, cube.rot_x, cube.rot_y, cube.rot_z);
+        world[idx] = Vec3::new(
+            cube.pos.x + rotated.x,
+            cube.pos.y + rotated.y,
+            cube.pos.z + rotated.z,
+        );
+    }
+    world
+}
+
+fn dot_vec3(a: Vec3, b: Vec3) -> f32 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+fn cross_vec3(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x,
+    )
+}
+
+fn sub_vec3(a: Vec3, b: Vec3) -> Vec3 {
+    Vec3::new(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+
+/// Ray-triangle intersection (Möller–Trumbore) returning segment parameter `t` in `[0.0, 1.0]`.
+fn segment_triangle_hit_t(
+    seg_start: Vec3,
+    seg_end: Vec3,
+    v0: Vec3,
+    v1: Vec3,
+    v2: Vec3,
+) -> Option<f32> {
+    let dir = sub_vec3(seg_end, seg_start);
+    let edge1 = sub_vec3(v1, v0);
+    let edge2 = sub_vec3(v2, v0);
+    let h = cross_vec3(dir, edge2);
+    let det = dot_vec3(edge1, h);
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let s = sub_vec3(seg_start, v0);
+    let u = inv_det * dot_vec3(s, h);
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = cross_vec3(s, edge1);
+    let v = inv_det * dot_vec3(dir, q);
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = inv_det * dot_vec3(edge2, q);
+    if (0.0..=1.0).contains(&t) {
+        Some(t)
+    } else {
+        None
+    }
+}
+
+/// Tests an arrow segment against all 6 rotating cube faces sorted front-to-back.
+/// Broken faces are skipped so arrows pass straight through hollow gaps to hit intact faces behind them.
+pub fn score_cube_face_hit(
+    previous_position: Vec3,
+    current_position: Vec3,
+    cube: &CubeBoss,
+    half_size: f32,
+) -> Option<(usize, Vec3)> {
+    // Expand hit radius slightly for comfortable 2.5D terminal playability while keeping 6-face mapping exact.
+    let corners = cube_world_corners(cube, half_size * 1.15);
+    let mut best_hit: Option<(f32, usize, Vec3)> = None;
+    let seg_dir = sub_vec3(current_position, previous_position);
+
+    for (face_index, indices) in CUBE_FACE_INDICES.iter().enumerate() {
+        if !cube.faces_intact[face_index] {
+            continue;
+        }
+        let v0 = corners[indices[0]];
+        let v1 = corners[indices[1]];
+        let v2 = corners[indices[2]];
+        let v3 = corners[indices[3]];
+        let hit_t = segment_triangle_hit_t(previous_position, current_position, v0, v1, v2)
+            .or_else(|| segment_triangle_hit_t(previous_position, current_position, v0, v2, v3));
+        if let Some(t) = hit_t {
+            if best_hit.is_none_or(|(best_t, _, _)| t < best_t) {
+                let hit_pos = Vec3::new(
+                    previous_position.x + seg_dir.x * t,
+                    previous_position.y + seg_dir.y * t,
+                    previous_position.z + seg_dir.z * t,
+                );
+                best_hit = Some((t, face_index, hit_pos));
+            }
+        }
+    }
+
+    best_hit.map(|(_, face_index, hit_pos)| (face_index, hit_pos))
+}
+
 #[derive(Debug, Clone)]
 pub struct GameState {
     pub config: LevelConfig,
@@ -235,6 +443,8 @@ pub struct GameState {
     pub knight_spawn_count: u32,
     pub golden_knight_spawn_index: u32,
     pub knight_round_seed: u32,
+    pub cube_boss: Option<CubeBoss>,
+    pub glass_shards: Vec<GlassShard>,
     pub falling_helmet: Option<FallingHelmet>,
     pub head_splatters: Vec<HeadSplatter>,
     pub arrow_bouncing: bool,
@@ -271,11 +481,16 @@ impl GameState {
         };
         let knight_spawn_timer = if matches!(
             config.mode,
-            LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+            LevelMode::KnightSiege | LevelMode::KnightSummonerPair | LevelMode::CubeBoss
         ) {
             config.knight.first_spawn_delay_seconds
         } else {
             0.0
+        };
+        let cube_boss = if config.mode == LevelMode::CubeBoss {
+            Some(CubeBoss::new(&config.cube))
+        } else {
+            None
         };
         let golden_knight_spawn_index = Self::pick_golden_knight_slot(0, config.knight.max_knights);
         Self {
@@ -307,6 +522,8 @@ impl GameState {
             knight_spawn_count: 0,
             golden_knight_spawn_index,
             knight_round_seed: 0,
+            cube_boss,
+            glass_shards: Vec::new(),
             falling_helmet: None,
             head_splatters: Vec::new(),
             arrow_bouncing: false,
@@ -442,7 +659,10 @@ impl GameState {
 
         if matches!(
             self.config.mode,
-            LevelMode::SeagullPoles | LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+            LevelMode::SeagullPoles
+                | LevelMode::KnightSiege
+                | LevelMode::KnightSummonerPair
+                | LevelMode::CubeBoss
         ) {
             let aim_downrange_x =
                 ((cursor_column as f32 - origin_column) / (5.0 * projection_scale)).max(0.5);
@@ -535,13 +755,34 @@ impl GameState {
             self.recoil_timer = (self.recoil_timer - delta_seconds).max(0.0);
         }
         if self.screen == AppScreen::Playing && !self.round_over {
-            self.round_time_remaining = (self.round_time_remaining - delta_seconds).max(0.0);
-            if self.round_time_remaining <= 0.0 {
-                self.round_over = true;
-                self.menu_index = 0;
-                self.charging = false;
-                self.power = 0.0;
-                return;
+            let hold_cube_timer = self.config.mode == LevelMode::CubeBoss
+                && matches!(
+                    self.cube_boss.as_ref().map(|cube| cube.phase),
+                    Some(CubeBossPhase::WaitingForKnight | CubeBossPhase::TimeoutAttack)
+                );
+            if !hold_cube_timer {
+                self.round_time_remaining = (self.round_time_remaining - delta_seconds).max(0.0);
+                if self.round_time_remaining <= 0.0 {
+                    if self.config.mode == LevelMode::CubeBoss {
+                        if let Some(cube) = &mut self.cube_boss {
+                            if matches!(
+                                cube.phase,
+                                CubeBossPhase::Entering | CubeBossPhase::Active
+                            ) {
+                                cube.phase = CubeBossPhase::TimeoutAttack;
+                                cube.spin_boost = self.config.cube.death_spin_speed;
+                                self.charging = false;
+                                self.power = 0.0;
+                            }
+                        }
+                    } else {
+                        self.round_over = true;
+                        self.menu_index = 0;
+                        self.charging = false;
+                        self.power = 0.0;
+                        return;
+                    }
+                }
             }
             if self.config.mode == LevelMode::SeagullPoles {
                 self.update_seagulls(delta_seconds);
@@ -549,8 +790,11 @@ impl GameState {
                 self.update_knight_siege(delta_seconds);
             } else if self.config.mode == LevelMode::KnightSummonerPair {
                 self.update_knight_summoner_pair(delta_seconds);
+            } else if self.config.mode == LevelMode::CubeBoss {
+                self.update_cube_boss(delta_seconds);
             }
             self.update_head_splatters(delta_seconds);
+            self.update_glass_shards(delta_seconds);
         }
         if self.charging {
             let drain_multiplier = 0.6 + 0.8 * self.power;
@@ -615,7 +859,13 @@ impl GameState {
                 return;
             }
 
-            if self.config.mode == LevelMode::KnightSiege {
+            if self.config.mode == LevelMode::KnightSiege
+                || (self.config.mode == LevelMode::CubeBoss
+                    && matches!(
+                        self.cube_boss.as_ref().map(|cube| cube.phase),
+                        Some(CubeBossPhase::WaitingForKnight)
+                    ))
+            {
                 if !self.arrow_bouncing {
                     if let Some(mut knight) = self.knight {
                         let knight_config = self.config.knight;
@@ -662,6 +912,65 @@ impl GameState {
                         self.round_over = true;
                         self.menu_index = 0;
                     }
+                } else {
+                    self.arrow = Some(active_arrow);
+                }
+                return;
+            }
+
+            if self.config.mode == LevelMode::CubeBoss {
+                if let Some(mut cube) = self.cube_boss.clone() {
+                    if cube.phase == CubeBossPhase::Active {
+                        if let Some((face_index, hit_position)) = score_cube_face_hit(
+                            previous_position,
+                            active_arrow.pos,
+                            &cube,
+                            self.config.cube.half_size,
+                        ) {
+                            cube.faces_intact[face_index] = false;
+                            cube.regen_idle_timer = 0.0;
+                            cube.spin_boost = self.config.cube.hit_spin_boost;
+                            self.spawn_glass_shards(
+                                hit_position,
+                                CUBE_FACE_COLORS[face_index],
+                                12,
+                            );
+                            if cube.intact_face_count() == 0 {
+                                cube.phase = CubeBossPhase::Defeated;
+                                self.score += self.config.cube.points_per_face
+                                    + self.config.cube.defeat_bonus_points;
+                                self.last_hit = Some(
+                                    self.config.cube.points_per_face
+                                        + self.config.cube.defeat_bonus_points,
+                                );
+                                self.spawn_glass_shards(
+                                    cube.pos,
+                                    CUBE_FACE_COLORS[face_index],
+                                    24,
+                                );
+                                self.round_over = true;
+                                self.menu_index = 0;
+                            } else {
+                                self.score += self.config.cube.points_per_face;
+                                self.last_hit = Some(self.config.cube.points_per_face);
+                            }
+                            self.cube_boss = Some(cube);
+                            self.arrow_launched_at_max_power = false;
+                            self.arrow = None;
+                            return;
+                        }
+                    }
+                }
+                if active_arrow.pos.z <= 0.0
+                    || active_arrow.pos.x > 24.0
+                    || active_arrow.pos.x < -3.0
+                {
+                    if !self.arrow_bouncing {
+                        self.last_hit = Some(0);
+                    }
+                    self.arrow_bouncing = false;
+                    self.arrow_launched_at_max_power = false;
+                    self.arrow = None;
                 } else {
                     self.arrow = Some(active_arrow);
                 }
@@ -908,6 +1217,49 @@ impl GameState {
                         );
                     }
                 }
+            } else if self.config.mode == LevelMode::CubeBoss {
+                if matches!(
+                    self.cube_boss.as_ref().map(|cube| cube.phase),
+                    Some(CubeBossPhase::WaitingForKnight)
+                ) {
+                    if let Some(knight) = &self.knight {
+                        if let Some(hit_zone) = score_knight_hit(
+                            previous_position,
+                            simulated_arrow.pos,
+                            knight,
+                            &self.config.knight,
+                        ) {
+                            let preview_points = match hit_zone {
+                                KnightHitZone::Head => {
+                                    knight_head_preview_points(knight, preview_power)
+                                }
+                                KnightHitZone::Shield | KnightHitZone::Foot => 0,
+                            };
+                            arc_points.push(simulated_arrow.pos);
+                            return (
+                                arc_points,
+                                Some((preview_points, simulated_arrow.pos)),
+                                None,
+                            );
+                        }
+                    }
+                } else if let Some(cube) = &self.cube_boss {
+                    if cube.phase == CubeBossPhase::Active {
+                        if let Some((_, hit_position)) = score_cube_face_hit(
+                            previous_position,
+                            simulated_arrow.pos,
+                            cube,
+                            self.config.cube.half_size,
+                        ) {
+                            arc_points.push(hit_position);
+                            return (
+                                arc_points,
+                                Some((self.config.cube.points_per_face, hit_position)),
+                                None,
+                            );
+                        }
+                    }
+                }
             } else if let Some((hit_points, hit_position)) = score_target_hit_pos(
                 previous_position,
                 simulated_arrow.pos,
@@ -924,7 +1276,10 @@ impl GameState {
             }
             let max_preview_x = if matches!(
                 self.config.mode,
-                LevelMode::SeagullPoles | LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+                LevelMode::SeagullPoles
+                    | LevelMode::KnightSiege
+                    | LevelMode::KnightSummonerPair
+                    | LevelMode::CubeBoss
             ) {
                 24.0
             } else {
@@ -1315,6 +1670,154 @@ impl GameState {
             .retain(|splatter| splatter.elapsed_seconds < splatter.duration_seconds);
     }
 
+    fn spawn_glass_shards(&mut self, origin: Vec3, color: (u8, u8, u8), count: usize) {
+        let lifetime = self.config.cube.shard_lifetime_seconds.max(0.2);
+        for index in 0..count {
+            let angle = (index as f32 / count.max(1) as f32) * std::f32::consts::TAU
+                + self.glass_shards.len() as f32 * 0.37;
+            let speed = 2.8 + ((index * 17) % 7) as f32 * 0.7;
+            let vel = Vec3::new(
+                angle.cos() * speed - 1.2,
+                angle.sin() * speed * 0.35,
+                angle.sin().abs() * speed * 0.9 + 1.8,
+            );
+            self.glass_shards.push(GlassShard {
+                pos: origin,
+                vel,
+                color,
+                life: lifetime,
+                max_life: lifetime,
+            });
+        }
+    }
+
+    fn update_glass_shards(&mut self, delta_seconds: f32) {
+        let gravity = self.config.gravity;
+        for shard in &mut self.glass_shards {
+            shard.vel.z -= gravity * delta_seconds;
+            shard.pos.x += shard.vel.x * delta_seconds;
+            shard.pos.y += shard.vel.y * delta_seconds;
+            shard.pos.z += shard.vel.z * delta_seconds;
+            if shard.pos.z < 0.0 {
+                shard.pos.z = 0.0;
+                shard.vel.z = -shard.vel.z * 0.3;
+                shard.vel.x *= 0.65;
+            }
+            shard.life -= delta_seconds;
+        }
+        self.glass_shards.retain(|shard| shard.life > 0.0);
+    }
+
+    fn update_cube_boss(&mut self, delta_seconds: f32) {
+        let cube_cfg = self.config.cube;
+        let phase = match self.cube_boss.as_ref() {
+            Some(cube) => cube.phase,
+            None => return,
+        };
+
+        if phase == CubeBossPhase::WaitingForKnight {
+            self.update_knight_siege(delta_seconds);
+            if self.knight.is_none() && self.knight_spawn_count >= self.config.knight.max_knights {
+                if let Some(cube) = &mut self.cube_boss {
+                    cube.phase = CubeBossPhase::Entering;
+                    cube.entry_progress = 0.0;
+                }
+            }
+            return;
+        }
+
+        let mut trigger_archer_death = false;
+        let mut finish_round_over = false;
+
+        if let Some(cube) = &mut self.cube_boss {
+            let spin_multiplier = 1.0 + cube.spin_boost;
+            cube.rot_y += cube_cfg.slow_spin_speed_y * spin_multiplier * delta_seconds;
+            cube.rot_x += cube_cfg.slow_spin_speed_x * spin_multiplier * delta_seconds;
+            if cube.phase != CubeBossPhase::TimeoutAttack {
+                cube.spin_boost =
+                    (cube.spin_boost - cube_cfg.hit_spin_decay * delta_seconds).max(0.0);
+            }
+
+            match cube.phase {
+                CubeBossPhase::WaitingForKnight | CubeBossPhase::Defeated => {}
+                CubeBossPhase::Entering => {
+                    let duration = cube_cfg.entry_duration_seconds.max(0.1);
+                    cube.entry_progress = (cube.entry_progress + delta_seconds / duration).min(1.0);
+                    let eased = 1.0 - (1.0 - cube.entry_progress).powi(3);
+                    cube.pos.x =
+                        cube_cfg.entry_spawn_x + (cube_cfg.hover_x - cube_cfg.entry_spawn_x) * eased;
+                    cube.pos.z = cube_cfg.hover_z + (self.time * 2.0).sin() * 0.18;
+                    if cube.entry_progress >= 1.0 {
+                        cube.phase = CubeBossPhase::Active;
+                    }
+                }
+                CubeBossPhase::Active => {
+                    cube.pos.x = cube_cfg.hover_x
+                        + (self.time * cube_cfg.patrol_speed_x).sin() * cube_cfg.patrol_amplitude_x;
+                    let min_hover_z = cube_cfg.half_size + 0.4;
+                    cube.pos.z = (cube_cfg.hover_z
+                        + (self.time * cube_cfg.patrol_speed_z).sin() * cube_cfg.patrol_amplitude_z)
+                        .max(min_hover_z);
+                    if cube.intact_face_count() < 6 {
+                        cube.regen_idle_timer += delta_seconds;
+                        if cube.regen_idle_timer >= cube_cfg.regen_interval_seconds {
+                            if let Some(broken_index) =
+                                cube.faces_intact.iter().position(|&intact| !intact)
+                            {
+                                cube.faces_intact[broken_index] = true;
+                            }
+                            cube.regen_idle_timer = 0.0;
+                        }
+                    } else {
+                        cube.regen_idle_timer = 0.0;
+                    }
+                }
+                CubeBossPhase::TimeoutAttack => {
+                    cube.spin_boost = cube_cfg.death_spin_speed;
+                    let step = cube_cfg.kill_rush_speed * delta_seconds;
+                    if !self.archer_dead {
+                        let target_head = Vec3::new(
+                            self.config.archer_pos.x + 1.2,
+                            self.config.archer_pos.y,
+                            self.config.archer_pos.z + 2.2,
+                        );
+                        let dx = target_head.x - cube.pos.x;
+                        let dy = target_head.y - cube.pos.y;
+                        let dz = target_head.z - cube.pos.z;
+                        let dist = (dx * dx + dy * dy + dz * dz).sqrt();
+                        if dist <= step {
+                            cube.pos = target_head;
+                            trigger_archer_death = true;
+                        } else {
+                            cube.pos.x += dx / dist * step;
+                            cube.pos.y += dy / dist * step;
+                            cube.pos.z += dz / dist * step;
+                        }
+                    } else {
+                        cube.pos.x -= step;
+                        let fade_duration = self.config.knight.archer_death_fade_seconds.max(0.05);
+                        self.archer_fade_progress =
+                            (self.archer_fade_progress + delta_seconds / fade_duration).min(1.0);
+                        cube.death_timer += delta_seconds;
+                        if cube.pos.x <= cube_cfg.kill_exit_x
+                            && self.archer_fade_progress >= 1.0
+                        {
+                            finish_round_over = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if trigger_archer_death {
+            self.trigger_archer_death_with_splatter();
+        }
+        if finish_round_over {
+            self.round_over = true;
+            self.menu_index = 0;
+        }
+    }
+
     fn update_knight_siege(&mut self, delta_seconds: f32) {
         if let Some(mut helmet) = self.falling_helmet {
             if helmet.pos.z > 0.0 || helmet.vel.z > 0.0 {
@@ -1353,6 +1856,9 @@ impl GameState {
             if self.config.knight.max_knights > 0
                 && self.knight_spawn_count >= self.config.knight.max_knights
             {
+                if self.config.mode == LevelMode::CubeBoss {
+                    return;
+                }
                 self.round_over = true;
                 self.menu_index = 0;
                 self.charging = false;

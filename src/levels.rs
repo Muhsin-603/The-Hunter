@@ -75,6 +75,7 @@ pub enum LevelMode {
     SeagullPoles,
     KnightSiege,
     KnightSummonerPair,
+    CubeBoss,
 }
 
 /// Data-driven Level 4 knight timing, movement, fade, and hitbox tuning.
@@ -156,6 +157,60 @@ impl Default for KnightPairConfig {
     }
 }
 
+/// Data-driven Level 6 rotating 6-face cube boss tuning.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CubeBossConfig {
+    pub entry_spawn_x: f32,
+    pub hover_x: f32,
+    pub hover_z: f32,
+    pub half_size: f32,
+    pub entry_duration_seconds: f32,
+    pub slow_spin_speed_y: f32,
+    pub slow_spin_speed_x: f32,
+    pub hit_spin_boost: f32,
+    pub hit_spin_decay: f32,
+    pub death_spin_speed: f32,
+    pub patrol_amplitude_x: f32,
+    pub patrol_amplitude_z: f32,
+    pub patrol_speed_x: f32,
+    pub patrol_speed_z: f32,
+    pub regen_interval_seconds: f32,
+    pub boss_duration_seconds: f32,
+    pub kill_rush_speed: f32,
+    pub kill_exit_x: f32,
+    pub shard_lifetime_seconds: f32,
+    pub points_per_face: u32,
+    pub defeat_bonus_points: u32,
+}
+
+impl Default for CubeBossConfig {
+    fn default() -> Self {
+        Self {
+            entry_spawn_x: 24.5,
+            hover_x: 16.5,
+            hover_z: 3.2,
+            half_size: 1.65,
+            entry_duration_seconds: 2.2,
+            slow_spin_speed_y: 0.45,
+            slow_spin_speed_x: 0.22,
+            hit_spin_boost: 3.2,
+            hit_spin_decay: 2.4,
+            death_spin_speed: 22.0,
+            patrol_amplitude_x: 2.2,
+            patrol_amplitude_z: 1.05,
+            patrol_speed_x: 1.15,
+            patrol_speed_z: 1.75,
+            regen_interval_seconds: 3.0,
+            boss_duration_seconds: 45.0,
+            kill_rush_speed: 28.0,
+            kill_exit_x: -8.0,
+            shard_lifetime_seconds: 0.9,
+            points_per_face: 50,
+            defeat_bonus_points: 200,
+        }
+    }
+}
+
 /// Complete data-driven level configuration.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LevelConfig {
@@ -167,6 +222,7 @@ pub struct LevelConfig {
     pub wind: WindConfig,
     pub knight: KnightConfig,
     pub pair: KnightPairConfig,
+    pub cube: CubeBossConfig,
     pub gravity: f32,
     pub max_speed: f32,
     pub charge_rate: f32,
@@ -218,6 +274,7 @@ impl LevelConfig {
             },
             knight: KnightConfig::default(),
             pair: KnightPairConfig::default(),
+            cube: CubeBossConfig::default(),
             gravity: 9.8,
             max_speed: 30.0,
             charge_rate: 0.85,
@@ -282,10 +339,21 @@ impl LevelConfig {
         config.pair = KnightPairConfig::default();
         config
     }
+
+    /// Level 6 setup: intro knight followed by rotating 6-face glass cube boss (120s timer, unlimited arrows).
+    pub fn level_6() -> Self {
+        let mut config = Self::level_4();
+        config.mode = LevelMode::CubeBoss;
+        config.max_arrows = 0; // Unlimited arrows
+        config.cube = CubeBossConfig::default();
+        config.round_duration_seconds = config.cube.boss_duration_seconds;
+        config.knight.max_knights = 1;
+        config
+    }
 }
 
 /// Returns all selectable levels in menu order.
-pub fn available_levels() -> [LevelEntry; 5] {
+pub fn available_levels() -> [LevelEntry; 6] {
     [
         LevelEntry {
             number: 1,
@@ -311,6 +379,11 @@ pub fn available_levels() -> [LevelEntry; 5] {
             number: 5,
             label: "LEVEL 5",
             config: LevelConfig::level_5(),
+        },
+        LevelEntry {
+            number: 6,
+            label: "LEVEL 6",
+            config: LevelConfig::level_6(),
         },
     ]
 }

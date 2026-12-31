@@ -1,34 +1,21 @@
-<div align="center">
-
 # The Hunter
 
-<!-- EDIT: Keep only the badges you want -->
 [![Deploy Web PWA to GitHub Pages](https://img.shields.io/github/actions/workflow/status/Muhsin-603/The-Hunter/deploy-pages.yml?branch=main&label=pages&style=flat-square)](https://github.com/Muhsin-603/The-Hunter/actions)
 [![Rust](https://img.shields.io/badge/Rust-2021-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-PWA-654FF0?style=flat-square&logo=webassembly&logoColor=white)](https://webassembly.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE.md)
 
-<p align="center">
-  <!-- EDIT: Replace with your own short tagline -->
-  A 2.5D angled 3/4 isometric archery game built in pure Rust for Web/Android PWA and Windows terminal.
-  <br />
-  <a href="https://muhsin-603.github.io/The-Hunter/"><strong>Play Live Demo »</strong></a>
-  <br />
-  <br />
-  <a href="https://github.com/Muhsin-603/The-Hunter/issues/new?labels=bug">Report Bug</a>
-  ·
-  <a href="https://github.com/Muhsin-603/The-Hunter/issues/new?labels=enhancement">Request Feature</a>
-</p>
+A 2.5D angled 3/4 isometric archery game built in pure Rust for Web/Android PWA and Windows terminal.
 
-</div>
+[**Play Live Demo »**](https://muhsin-603.github.io/The-Hunter/)
+
+[Report Bug](https://github.com/Muhsin-603/The-Hunter/issues/new?labels=bug) · [Request Feature](https://github.com/Muhsin-603/The-Hunter/issues/new?labels=enhancement)
 
 ---
 
 ## Demo
 
-<div align="center">
-  <img src="assets/ref/demo.png" alt="The Hunter Gameplay" width="100%">
-</div>
+![The Hunter Gameplay](assets/ref/demo.png)
 
 ---
 
@@ -63,15 +50,15 @@
 - Combined sun-clock round timer at top center with shrinking dial and sweeping hand
 - White-gradient rectangular `PWR` and `HLD` HUD bars at top right
 - Shifting wind (sine wave and gust patterns, configurable per level)
-- **5 data-driven levels** in `src/levels.rs` (Target Range, Floating Target, Seagull Poles, Knight Siege, Knight Summoner Pair)
-- Live 3D ballistic arc preview with ground shadow and `[+]` target-lock marker (overlay dots in Levels 3–5 so sprites never hide the arc)
+- **6 data-driven levels** in `src/levels.rs` (Target Range, Floating Target, Seagull Poles, Knight Siege, Knight Summoner Pair, The Rotating Cube)
+- Live 3D ballistic arc preview with ground shadow and `[+]` target-lock marker (overlay dots in Levels 3–6 so sprites never hide the arc)
 - Unified Start, Level Select, Settings, Pause, and Round Over menus (with conditional `Next Level`) across `.exe` and web
 - Offline-capable Landscape PWA (network-first service worker) with movable/resizable phone joystick
 - Minimal dependencies (`crossterm` on desktop only; zero extra crates on WASM)
 
 ### Levels
 
-The game currently features **5 data-driven levels** (`Target Range`, `Floating Target`, `Seagull Poles`, `Knight Siege`, and `Knight Summoner Pair`).
+The game currently features **6 data-driven levels** (`Target Range`, `Floating Target`, `Seagull Poles`, `Knight Siege`, `Knight Summoner Pair`, and `The Rotating Cube`).
 
 See [**LEVELS.md**](LEVELS.md) for the full breakdown of each level's arrows, timers, wind, hitboxes, scoring, and enemy mechanics.
 
@@ -125,24 +112,21 @@ See [**LEVELS.md**](LEVELS.md) for the full breakdown of each level's arrows, ti
 
 ## Project Structure
 
-<details>
-<summary>Click to expand directory layout</summary>
-
 ```text
 The-Hunter/
 ├── src/
-│   ├── engine.rs          # Pure simulation, physics, shifting wind, projection, seagulls & knights
-│   ├── levels.rs          # Data-driven level configs (Levels 1–5) & enemy/target tuning
-│   ├── assets.rs          # Mixed ASCII/Braille/half-block renderer, sun-clock, HUD & menus
+│   ├── engine.rs          # Pure simulation, physics, shifting wind, projection, seagulls, knights & cube boss
+│   ├── levels.rs          # Data-driven level configs (Levels 1–6) & enemy/target tuning
+│   ├── assets.rs          # Mixed ASCII/Braille/half-block renderer, 3D cube, sun-clock, HUD & menus
 │   ├── sixel_sprites.rs   # Baked selective-color player, target, pole & seagull sprite arrays
 │   ├── knight_sprites.rs  # Baked armored knight sprites (standing, guard, strike, kneel-pray, helmet)
 │   ├── wasm.rs            # Raw extern "C" exports for WebAssembly
 │   ├── lib.rs             # Crate library root
 │   └── main.rs            # Windows terminal loop (crossterm)
 ├── tests/
-│   └── engine_tests.rs    # 42 unit, regression, menu, WASM, and native/WASM parity tests
+│   └── engine_tests.rs    # Unit, regression, menu, WASM, and native/WASM parity tests
 ├── web/
-│   ├── index.html         # Canvas host, touch joystick, Start/Level/Settings/Pause/Round Over UI
+│   ├── index.html         # Canvas host, touch joystick & web-only Settings modal (menus rendered by WASM)
 │   ├── manifest.json      # Fullscreen landscape PWA manifest
 │   ├── sw.js              # Network-first offline service worker
 │   ├── icon.svg           # App icon
@@ -150,15 +134,13 @@ The-Hunter/
 ├── standalone/            # Git-ignored local standalone outputs
 │   ├── the-hunter.html    # Self-contained offline HTML (base64-embedded WASM)
 │   └── the-hunter.exe     # Copy of release Windows executable
-├── assets/                # Source PNG assets (player, target, arrow, pole, seagull, knights)
+├── assets/                # Source PNG assets (player, target, arrow, pole, seagull, knights, cube)
 ├── architecture/
 │   └── memory/            # Modular current-state architecture memory docs
 ├── LEVELS.md              # Full details for every level (arrows, timers, hitboxes, mechanics)
 ├── GEMINI.md / AGENTS.md  # Project rules & coding guidelines
 └── Cargo.toml
 ```
-
-</details>
 
 ---
 
@@ -169,6 +151,7 @@ The-Hunter/
 - [Rust](https://rustup.rs/) (edition 2021)
 - Visual Studio Build Tools with C++ (for Windows `.exe` linking)
 - `wasm32-unknown-unknown` target (for web builds):
+
   ```powershell
   rustup target add wasm32-unknown-unknown
   ```
@@ -176,22 +159,30 @@ The-Hunter/
 ### Build & Test
 
 1. Run unit, regression, and native/WASM parity tests:
+
    ```powershell
    cargo test
    ```
+
 2. Build WebAssembly (`web/the_hunter.wasm`):
+
    ```powershell
    cargo build --lib --target wasm32-unknown-unknown --release
    copy /Y target\wasm32-unknown-unknown\release\the_hunter.wasm web\the_hunter.wasm
    ```
+
 3. Build Windows `.exe` (local testing):
+
    ```powershell
    cargo build --release
    ```
+
 4. Serve the Web PWA locally:
+
    ```powershell
    python -m http.server 8080 --directory web
    ```
+
    Open `http://localhost:8080`.
 
 > [!NOTE]
@@ -207,12 +198,13 @@ The-Hunter/
 - [x] Unified Start, Level Select, Settings, Pause & Round Over menus (`.exe` & web)
 - [x] Data-driven `src/levels.rs` + Level 2 constant-speed floating target
 - [x] Level 3 seagull poles (bidirectional spawning, head/body scoring, falling & vanish fade)
-- [x] Level 4 knight siege (shield/foot bounce, helmet pop, 2-headshot kill, unlimited arrows)
+- [x] Level 4 knight siege (shield/foot bounce, helmet pop, 2-headshot kill, golden knight, 12 arrows, 5 knights, `40.0s`)
 - [x] Level 5 knight summoner pair (praying knight summons circling seagull with `5.0s` resummon, then advances & attacks)
+- [x] Level 6 rotating cube boss (intro knight, 6-face glass shatter, pass-through broken faces, `3.0s` ascending regen, `45.0s` timer, timeout pass-through kill)
 - [x] WebAssembly + offline Landscape PWA (network-first SW) + GitHub Pages deploy
 - [x] Self-contained standalone HTML & `.exe` sync
 - [x] Movable & resizable phone joystick
-- [ ] Level 6+ (new enemy types, wind patterns, obstacles)
+- [ ] Level 7+ (new enemy types, wind patterns, obstacles)
 - [ ] Android `.apk` wrapper
 - [ ] Sound effects / feedback
 
@@ -235,7 +227,7 @@ Distributed under the MIT License. See [LICENSE.md](LICENSE.md) for details.
 ## Contact
 
 - **Author:** Muhsin P
-- **Email:** muhsinpootheri@gmail.com
+- **Email:** [muhsinpootheri@gmail.com](mailto:muhsinpootheri@gmail.com)
 - **Project Link:** [https://github.com/Muhsin-603/The-Hunter](https://github.com/Muhsin-603/The-Hunter)
 
 <!-- MARKDOWN REFERENCE LINKS -->

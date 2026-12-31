@@ -479,17 +479,19 @@ fn round_timer_counts_down_from_fifteen_and_ends_round_at_zero() {
 #[test]
 fn level_select_lists_level_1_and_loads_config_into_playing() {
     let levels = available_levels();
-    assert_eq!(levels.len(), 5);
+    assert_eq!(levels.len(), 6);
     assert_eq!(levels[0].label, "LEVEL 1");
     assert_eq!(levels[1].label, "LEVEL 2");
     assert_eq!(levels[2].label, "LEVEL 3");
     assert_eq!(levels[3].label, "LEVEL 4");
     assert_eq!(levels[4].label, "LEVEL 5");
+    assert_eq!(levels[5].label, "LEVEL 6");
     assert_eq!(level_by_index(0), Some(levels[0].config));
     assert_eq!(level_by_index(1), Some(levels[1].config));
     assert_eq!(level_by_index(2), Some(levels[2].config));
     assert_eq!(level_by_index(3), Some(levels[3].config));
     assert_eq!(level_by_index(4), Some(levels[4].config));
+    assert_eq!(level_by_index(5), Some(levels[5].config));
     assert_eq!(level_by_index(99), None);
 
     let mut game_state = GameState::new(levels[0].config);
@@ -512,7 +514,7 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
     assert!(frame_output.contains("BACK"));
     assert!(!frame_output.contains("[ LEVEL 1 ]"));
 
-    // Navigation cycles between Level 1 (0)..Level 5 (4) and Back (5)
+    // Navigation cycles between Level 1 (0)..Level 6 (5) and Back (6)
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 1);
     game_state.menu_next();
@@ -523,6 +525,8 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
     assert_eq!(game_state.menu_index, 4);
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 5);
+    game_state.menu_next();
+    assert_eq!(game_state.menu_index, 6);
     game_state.menu_next();
     assert_eq!(game_state.menu_index, 0);
 
@@ -755,8 +759,8 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     }
     assert_eq!(round_over_button_rects(&grid, true).len(), 4);
 
-    // Round Over on Level 5 (last level) omits NEXT LEVEL
-    assert!(game_state.load_level_index(4));
+    // Round Over on Level 6 (last level) omits NEXT LEVEL
+    assert!(game_state.load_level_index(5));
     assert_eq!(game_state.next_level_index(), None);
     game_state.round_over = true;
     game_state.menu_index = 0;
@@ -2284,6 +2288,255 @@ fn arrow_spawns_at_bow_hand_and_renders_nocked_arrow_behind_bow() {
     let launched_arrow = game_state.arrow.expect("arrow should be in flight after release");
     assert!((launched_arrow.pos.x - spawn_pos.x).abs() < 1e-4);
     assert!((launched_arrow.pos.z - spawn_pos.z).abs() < 1e-4);
+}
+
+#[test]
+fn level_6_starts_with_intro_knight_and_holds_120s_timer_until_cube_enters() {
+    let mut game_state = GameState::new(LevelConfig::level_6());
+    game_state.load_level_index(5);
+    assert_eq!(game_state.config.mode, the_hunter::levels::LevelMode::CubeBoss);
+    assert!(game_state.has_unlimited_arrows());
+    assert!((game_state.round_time_remaining - 45.0).abs() < 1e-4);
+    assert_eq!(
+        game_state.cube_boss.as_ref().unwrap().phase,
+        the_hunter::engine::CubeBossPhase::WaitingForKnight
+    );
+
+    // Advance past knight spawn delay — timer must stay held at 45.0s while knight is alive
+    for _ in 0..20 {
+        game_state.tick(0.05);
+    }
+    assert!(game_state.knight.is_some());
+    assert!(
+        (game_state.round_time_remaining - 45.0).abs() < 1e-4,
+        "45s boss timer must stay paused while intro knight is still alive"
+    );
+
+    // Kill intro knight and wait for vanish completion
+    game_state.knight = None;
+    game_state.knight_spawn_count = game_state.config.knight.max_knights;
+    game_state.tick(0.05);
+    assert_eq!(
+        game_state.cube_boss.as_ref().unwrap().phase,
+        the_hunter::engine::CubeBossPhase::Entering
+    );
+    assert!(game_state.cube_boss.as_ref().unwrap().pos.x > 20.0);
+
+    // Advance past entry duration — timer now ticks down and cube becomes Active
+    for _ in 0..50 {
+        game_state.tick(0.05);
+    }
+    let cube = game_state.cube_boss.as_ref().unwrap();
+    assert_eq!(cube.phase, the_hunter::engine::CubeBossPhase::Active);
+    assert!(
+        (cube.pos.x - game_state.config.cube.hover_x).abs()
+            <= game_state.config.cube.patrol_amplitude_x + 0.05
+    );
+    assert!(game_state.round_time_remaining < 45.0);
+}
+
+#[test]
+fn level_6_cube_face_hit_shatters_and_passes_through_broken_face() {
+    let mut game_state = GameState::new(LevelConfig::level_6());
+    game_state.load_level_index(5);
+    game_state.config.cube.patrol_amplitude_x = 0.0;
+    game_state.config.cube.patrol_amplitude_z = 0.0;
+    let mut cube = game_state.cube_boss.clone().unwrap();
+    cube.phase = the_hunter::engine::CubeBossPhase::Active;
+    cube.pos = Vec3::new(16.0, 0.0, 3.2);
+    cube.rot_x = 0.0;
+    cube.rot_y = 0.0;
+    cube.rot_z = 0.0;
+    game_state.cube_boss = Some(cube.clone());
+
+    // First shot along -X->+X center ray hits -X face (index 4)
+    let first_hit = the_hunter::engine::score_cube_face_hit(
+        Vec3::new(10.0, 0.0, 3.2),
+        Vec3::new(22.0, 0.0, 3.2),
+        &cube,
+        game_state.config.cube.half_size,
+    )
+    .expect("ray through cube center should hit front face");
+    assert_eq!(first_hit.0, 4);
+
+    // Break face 4 and verify the exact same ray passes straight through to hit +X face (index 0)
+    cube.faces_intact[4] = false;
+    let second_hit = the_hunter::engine::score_cube_face_hit(
+        Vec3::new(10.0, 0.0, 3.2),
+        Vec3::new(22.0, 0.0, 3.2),
+        &cube,
+        game_state.config.cube.half_size,
+    )
+    .expect("ray through broken front face should pass through to back face");
+    assert_eq!(second_hit.0, 0);
+
+    // Breaking a face via simulation spawns glass shards, awards score, and boosts spin
+    cube.faces_intact = [true; 6];
+    game_state.cube_boss = Some(cube);
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(13.5, 0.0, 3.2),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    let updated_cube = game_state.cube_boss.as_ref().unwrap();
+    assert_eq!(updated_cube.intact_face_count(), 5);
+    assert!(!game_state.glass_shards.is_empty());
+    assert_eq!(game_state.score, game_state.config.cube.points_per_face);
+    assert!(updated_cube.spin_boost > 0.0);
+}
+
+#[test]
+fn level_6_cube_regenerates_broken_faces_ascending_every_3s_and_moves() {
+    let mut game_state = GameState::new(LevelConfig::level_6());
+    game_state.load_level_index(5);
+    let mut cube = game_state.cube_boss.clone().unwrap();
+    cube.phase = the_hunter::engine::CubeBossPhase::Active;
+    cube.pos = Vec3::new(16.5, 0.0, 3.2);
+    cube.faces_intact = [true, false, true, false, false, true];
+    cube.regen_idle_timer = 0.0;
+    game_state.cube_boss = Some(cube);
+
+    let initial_pos = game_state.cube_boss.as_ref().unwrap().pos;
+
+    // Advance 2.9s — no face should regenerate yet, and cube should visibly drift in X and Z
+    let mut max_dx = 0.0_f32;
+    let mut max_dz = 0.0_f32;
+    for _ in 0..58 {
+        game_state.tick(0.05);
+        let pos = game_state.cube_boss.as_ref().unwrap().pos;
+        max_dx = max_dx.max((pos.x - initial_pos.x).abs());
+        max_dz = max_dz.max((pos.z - initial_pos.z).abs());
+    }
+    assert!(max_dx > 1.0, "expected cube to patrol horizontally (max_dx={max_dx})");
+    assert!(max_dz > 0.5, "expected cube to patrol vertically (max_dz={max_dz})");
+    assert_eq!(game_state.cube_boss.as_ref().unwrap().intact_face_count(), 3);
+
+    // Cross 3.0s — lowest broken index (1) regenerates first
+    game_state.tick(0.15);
+    assert_eq!(
+        game_state.cube_boss.as_ref().unwrap().faces_intact,
+        [true, true, true, false, false, true]
+    );
+
+    // Cross another 3.0s — next lowest broken index (3) regenerates
+    for _ in 0..61 {
+        game_state.tick(0.05);
+    }
+    assert_eq!(
+        game_state.cube_boss.as_ref().unwrap().faces_intact,
+        [true, true, true, true, false, true]
+    );
+}
+
+#[test]
+fn level_6_destroying_all_six_faces_wins_round() {
+    let mut game_state = GameState::new(LevelConfig::level_6());
+    game_state.load_level_index(5);
+    game_state.config.cube.patrol_amplitude_x = 0.0;
+    game_state.config.cube.patrol_amplitude_z = 0.0;
+    let mut cube = game_state.cube_boss.clone().unwrap();
+    cube.phase = the_hunter::engine::CubeBossPhase::Active;
+    cube.pos = Vec3::new(16.0, 0.0, 3.2);
+    cube.rot_x = 0.0;
+    cube.rot_y = 0.0;
+    cube.rot_z = 0.0;
+    cube.faces_intact = [true, false, false, false, false, false];
+    game_state.cube_boss = Some(cube);
+
+    game_state.arrow = Some(Arrow {
+        pos: Vec3::new(17.2, 0.0, 3.2),
+        vel: Vec3::new(25.0, 0.0, 0.0),
+    });
+    game_state.tick(0.05);
+    assert_eq!(
+        game_state.cube_boss.as_ref().unwrap().phase,
+        the_hunter::engine::CubeBossPhase::Defeated
+    );
+    assert!(game_state.round_over);
+    assert!(!game_state.archer_dead);
+    assert_eq!(
+        game_state.score,
+        game_state.config.cube.points_per_face + game_state.config.cube.defeat_bonus_points
+    );
+}
+
+#[test]
+fn level_6_timeout_spins_fast_rushes_archer_head_and_ends_game() {
+    let mut game_state = GameState::new(LevelConfig::level_6());
+    game_state.load_level_index(5);
+    game_state.config.cube.patrol_amplitude_x = 0.0;
+    game_state.config.cube.patrol_amplitude_z = 0.0;
+    let mut cube = game_state.cube_boss.clone().unwrap();
+    cube.phase = the_hunter::engine::CubeBossPhase::Active;
+    cube.pos = Vec3::new(16.5, 0.0, 3.2);
+    game_state.cube_boss = Some(cube);
+    game_state.round_time_remaining = 0.05;
+
+    game_state.tick(0.1);
+    let cube = game_state.cube_boss.as_ref().unwrap();
+    assert_eq!(cube.phase, the_hunter::engine::CubeBossPhase::TimeoutAttack);
+    assert!(cube.spin_boost >= game_state.config.cube.death_spin_speed - 0.1);
+    assert!(!game_state.round_over);
+
+    // Let cube rush straight to archer head, fly straight left off-screen, trigger head splatter, and fade archer out
+    for _ in 0..60 {
+        game_state.tick(0.05);
+    }
+    assert!(game_state.archer_dead);
+    assert!(game_state.archer_fade_progress >= 1.0);
+    assert!(game_state.cube_boss.as_ref().unwrap().pos.x <= game_state.config.cube.kill_exit_x);
+    assert!(game_state.round_over);
+    assert!(!game_state.head_splatters.is_empty());
+}
+
+#[test]
+fn level_6_renders_exact_cube_face_colors_without_health_bar() {
+    let mut game_state = GameState::new(LevelConfig::level_6());
+    game_state.load_level_index(5);
+    game_state.config.cube.patrol_amplitude_x = 0.0;
+    game_state.config.cube.patrol_amplitude_z = 0.0;
+    let mut cube = game_state.cube_boss.clone().unwrap();
+    cube.phase = the_hunter::engine::CubeBossPhase::Active;
+    cube.pos = Vec3::new(16.5, 0.0, 3.2);
+    game_state.cube_boss = Some(cube);
+
+    let mut frame = String::new();
+    render_frame(&game_state, &mut frame);
+    // At least two of the exact assets/cube RGB colors must appear on screen
+    let visible_face_colors = the_hunter::engine::CUBE_FACE_COLORS
+        .iter()
+        .filter(|(r, g, b)| frame.contains(&format!("{r};{g};{b}")))
+        .count();
+    assert!(
+        visible_face_colors >= 2,
+        "expected exact cube face colors in Level 6 frame, got {visible_face_colors}"
+    );
+    // Must not reveal a boss label or health bar
+    assert!(!frame.contains("BOSS"));
+    assert!(!frame.contains("HP:"));
+    assert!(!frame.contains("HEALTH"));
+}
+
+#[test]
+fn readme_matches_level_count_and_avoids_stale_counts() {
+    let readme = std::fs::read_to_string("README.md").expect("README.md must exist");
+    let level_count = available_levels().len();
+    assert!(
+        readme.contains(&format!("{level_count} data-driven levels")),
+        "README.md must match available_levels().len() ({level_count})"
+    );
+    assert!(
+        readme.contains(&format!("Levels 1–{level_count}")),
+        "README.md directory comment must reference Levels 1–{level_count}"
+    );
+    assert!(
+        !readme.contains("42 unit,"),
+        "README.md must not hardcode stale test count"
+    );
+    assert!(
+        readme.contains("mailto:muhsinpootheri@gmail.com"),
+        "README.md email must use mailto link (MD034)"
+    );
 }
 
 

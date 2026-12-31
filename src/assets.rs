@@ -1,9 +1,10 @@
 use std::fmt::Write;
 
 use crate::engine::{
-    arrow_screen_angle, comic_shake, knight_fall_to_knees_progress, launch_velocity, project_iso,
-    project_iso_f, wind_at, AppScreen, ArcherPose, Arrow, GameState, KnightHairVariant,
-    KnightPhase, SeagullPhase, Vec3,
+    arrow_screen_angle, comic_shake, cube_world_corners, knight_fall_to_knees_progress,
+    launch_velocity, project_iso, project_iso_f, wind_at, AppScreen, ArcherPose, Arrow,
+    CubeBossPhase, GameState, KnightHairVariant, KnightPhase, SeagullPhase, Vec3,
+    CUBE_FACE_COLORS, CUBE_FACE_INDICES,
 };
 use crate::levels::{available_levels, GridConfig, LevelMode, TargetSprite};
 
@@ -1010,7 +1011,10 @@ fn draw_archer(canvas: &mut MixedCanvas, game_state: &GameState) {
             }
             if matches!(
                 game_state.config.mode,
-                LevelMode::SeagullPoles | LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+                LevelMode::SeagullPoles
+                    | LevelMode::KnightSiege
+                    | LevelMode::KnightSummonerPair
+                    | LevelMode::CubeBoss
             ) {
                 // Draw on the overlay layer so poles and seagulls never hide the aim arc
                 if point_index % 2 == 0 {
@@ -1276,7 +1280,7 @@ fn draw_hud(canvas: &mut MixedCanvas, game_state: &GameState) {
         Some(0)
             if matches!(
                 game_state.config.mode,
-                LevelMode::KnightSiege | LevelMode::KnightSummonerPair
+                LevelMode::KnightSiege | LevelMode::KnightSummonerPair | LevelMode::CubeBoss
             ) =>
         {
             "BLOCKED!".to_string()
@@ -1995,6 +1999,10 @@ fn build_game_canvas(game_state: &GameState, draw_modals: bool) -> MixedCanvas {
                     draw_knight_siege(&mut canvas, game_state);
                     draw_poles_and_seagulls(&mut canvas, game_state);
                 }
+                LevelMode::CubeBoss => {
+                    draw_knight_siege(&mut canvas, game_state);
+                    draw_cube_boss(&mut canvas, game_state);
+                }
             }
             draw_flying_arrow(&mut canvas, game_state);
             draw_archer(&mut canvas, game_state);
@@ -2013,6 +2021,151 @@ fn build_game_canvas(game_state: &GameState, draw_modals: bool) -> MixedCanvas {
 
 /// Renders the entire 2.5D world + selective-color half-block PNG sprites + HUD in one atomic frame,
 /// optionally drawing terminal pause/round-over modals (suppressed on web where HTML overlays render them).
+fn draw_halfblock_line(
+    canvas: &mut MixedCanvas,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    color: RgbColor,
+    dashed: bool,
+) {
+    let steps = (x1 - x0).abs().max((y1 - y0).abs()).ceil() as i32;
+    if steps <= 0 {
+        canvas.set_halfblock_pixel(x0.round() as i32, y0.round() as i32, color);
+        return;
+    }
+    for step in 0..=steps {
+        if dashed && (step % 4 >= 2) {
+            continue;
+        }
+        let t = step as f32 / steps as f32;
+        let px = (x0 + (x1 - x0) * t).round() as i32;
+        let py = (y0 + (y1 - y0) * t).round() as i32;
+        canvas.set_halfblock_pixel(px, py, color);
+    }
+}
+
+fn fill_halfblock_triangle(
+    canvas: &mut MixedCanvas,
+    p0: (f32, f32),
+    p1: (f32, f32),
+    p2: (f32, f32),
+    color: RgbColor,
+) {
+    let min_x = p0.0.min(p1.0).min(p2.0).floor().max(0.0) as i32;
+    let max_x = p0.0.max(p1.0).max(p2.0).ceil().min(canvas.width as f32 - 1.0) as i32;
+    let min_y = p0.1.min(p1.1).min(p2.1).floor().max(0.0) as i32;
+    let max_y = p0
+        .1
+        .max(p1.1)
+        .max(p2.1)
+        .ceil()
+        .min((canvas.height * 2) as f32 - 1.0) as i32;
+
+    let area = (p1.0 - p0.0) * (p2.1 - p0.1) - (p2.0 - p0.0) * (p1.1 - p0.1);
+    if area.abs() < 1e-4 {
+        return;
+    }
+    let sign = if area > 0.0 { 1.0 } else { -1.0 };
+
+    for py in min_y..=max_y {
+        for px in min_x..=max_x {
+            let sx = px as f32 + 0.5;
+            let sy = py as f32 + 0.5;
+            let w0 = ((p1.0 - sx) * (p2.1 - sy) - (p2.0 - sx) * (p1.1 - sy)) * sign;
+            let w1 = ((p2.0 - sx) * (p0.1 - sy) - (p0.0 - sx) * (p2.1 - sy)) * sign;
+            let w2 = ((p0.0 - sx) * (p1.1 - sy) - (p1.0 - sx) * (p0.1 - sy)) * sign;
+            if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                canvas.set_halfblock_pixel(px, py, color);
+            }
+        }
+    }
+}
+
+fn draw_cube_boss(canvas: &mut MixedCanvas, game_state: &GameState) {
+    let cube = match &game_state.cube_boss {
+        Some(cube) if cube.phase != CubeBossPhase::WaitingForKnight => cube,
+        _ => return,
+    };
+    let grid = &game_state.config.grid;
+
+    // Ground contact shadow beneath the hovering cube
+    let (shadow_x, shadow_y) = project_dot(Vec3::new(cube.pos.x, cube.pos.y, 0.0), grid);
+    canvas.draw_contact_shadow(shadow_x, shadow_y, 20, 4, cube.pos.z, 0.0);
+
+    let corners_3d = cube_world_corners(cube, game_state.config.cube.half_size);
+    let mut corners_2d = [(0.0_f32, 0.0_f32); 8];
+    for (idx, corner) in corners_3d.iter().enumerate() {
+        let (col, row) = project_iso_f(*corner, grid);
+        corners_2d[idx] = (col, row * 2.0);
+    }
+
+    // Back-to-front painter's sort along isometric depth (x + y increases toward viewer).
+    let mut face_order: [(f32, usize); 6] = [0, 1, 2, 3, 4, 5].map(|face_index| {
+        let idxs = CUBE_FACE_INDICES[face_index];
+        let avg_depth = idxs
+            .iter()
+            .map(|&ci| corners_3d[ci].x + corners_3d[ci].y)
+            .sum::<f32>()
+            * 0.25;
+        (avg_depth, face_index)
+    });
+    face_order.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    // Pass 1: broken face back-wireframe hints so hollow gaps read clearly
+    for &(_, face_index) in &face_order {
+        if cube.faces_intact[face_index] {
+            continue;
+        }
+        let idxs = CUBE_FACE_INDICES[face_index];
+        let base = CUBE_FACE_COLORS[face_index];
+        let dim = (base.0 / 3, base.1 / 3, base.2 / 3);
+        for edge in 0..4 {
+            let p0 = corners_2d[idxs[edge]];
+            let p1 = corners_2d[idxs[(edge + 1) % 4]];
+            draw_halfblock_line(canvas, p0.0, p0.1, p1.0, p1.1, dim, true);
+        }
+    }
+
+    // Pass 2: intact solid faces painted back-to-front with exact assets/cube RGB colors
+    for &(_, face_index) in &face_order {
+        if !cube.faces_intact[face_index] {
+            continue;
+        }
+        let idxs = CUBE_FACE_INDICES[face_index];
+        let color = CUBE_FACE_COLORS[face_index];
+        let p0 = corners_2d[idxs[0]];
+        let p1 = corners_2d[idxs[1]];
+        let p2 = corners_2d[idxs[2]];
+        let p3 = corners_2d[idxs[3]];
+        fill_halfblock_triangle(canvas, p0, p1, p2, color);
+        fill_halfblock_triangle(canvas, p0, p2, p3, color);
+        let edge_color = (
+            color.0.saturating_sub(42),
+            color.1.saturating_sub(42),
+            color.2.saturating_sub(42),
+        );
+        for edge in 0..4 {
+            let a = corners_2d[idxs[edge]];
+            let b = corners_2d[idxs[(edge + 1) % 4]];
+            draw_halfblock_line(canvas, a.0, a.1, b.0, b.1, edge_color, false);
+        }
+    }
+
+    // Draw flying glass shards
+    for shard in &game_state.glass_shards {
+        let fade = (shard.life / shard.max_life.max(0.01)).clamp(0.0, 1.0);
+        let col = (
+            (shard.color.0 as f32 * fade).round() as u8,
+            (shard.color.1 as f32 * fade).round() as u8,
+            (shard.color.2 as f32 * fade).round() as u8,
+        );
+        let (sx, sy) = project_iso_f(shard.pos, grid);
+        canvas.set_halfblock_pixel(sx.round() as i32, (sy * 2.0).round() as i32, col);
+    }
+}
+
 pub fn render_frame_with_modals(
     game_state: &GameState,
     frame_output: &mut String,
