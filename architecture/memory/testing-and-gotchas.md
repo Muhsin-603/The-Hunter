@@ -16,7 +16,7 @@ Write/update failing test in `tests/engine_tests.rs` before editing `src/engine.
 ## Known Gotchas
 - **No Sixel:** Windows Terminal prints raw DCS bytes; never emit `\x1bP` or `\x1b[?2026`.
 - **Frame-rate-independent RNG:** Never hash `self.time` inside spawn logic; breaks native/WASM parity tests at differing tick sizes.
-- **Overlapping web modals:** Always keep `draw_modals = false` in `wasm_render_frame()` and no hardcoded `class="modal-btn primary"` on modal buttons.
+- **1:1 web menus:** `wasm_render_frame()` intentionally passes `draw_modals = true` so Rust renders `StartMenu`, `LevelSelect`, `Paused`, and `Round Over` straight onto `<canvas>`. Only `#settings-backdrop` remains as an HTML modal (web-only touch/fullscreen controls); never re-add duplicate HTML menu overlays.
 - **MSVC linker:** `link.exe` requires VS2022 `vcvars64.bat` (`build-all.bat` handles it). Cargo emits one harmless `the_hunter.pdb` filename collision notice between `cdylib` and bin.
 - **PowerShell 5.1 baker scripts:** No `[Math]::Clamp` (use `Min`/`Max`). Use `Write-Host` (never `Write-Output`) inside functions that `return` strings.
 - **Aim arc cutout:** Overlay `'·'` on Level 3 draws with `#0c0c0e` background, leaving a 1-cell dark dot when crossing bright pole pixels.

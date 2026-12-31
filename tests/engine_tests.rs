@@ -315,6 +315,7 @@ fn native_and_wasm_renderers_produce_identical_frames_with_arrow() {
     render_frame(&native_game_state, &mut native_frame_output);
 
     wasm_init();
+    wasm_load_level(0);
     wasm_pointer_move(95, 18);
     wasm_pointer_down(95, 18);
     wasm_set_power(0.75);
@@ -547,7 +548,7 @@ fn desktop_menus_match_web_design_and_expose_consistent_hit_rects() {
     let web_index_html =
         std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
 
-    // Start menu matches web labels & exposes 3 vertical non-overlapping items
+    // Start menu renders identically in .exe and WASM (single source of truth)
     game_state.screen = AppScreen::StartMenu;
     game_state.menu_index = 0;
     let mut start_frame = String::new();
@@ -555,23 +556,23 @@ fn desktop_menus_match_web_design_and_expose_consistent_hit_rects() {
     for expected in ["2.5D ARCHERY RANGE", "START", "SETTINGS", "QUIT"] {
         assert!(start_frame.contains(expected), "start menu missing {expected}");
     }
-    assert!(web_index_html.contains("2.5D ARCHERY RANGE"));
-    assert!(web_index_html.contains(">START</button>"));
-    assert!(web_index_html.contains(">SETTINGS</button>"));
+    assert!(!web_index_html.contains("id=\"start-screen\""));
+    assert!(!web_index_html.contains("id=\"level-select-screen\""));
+    assert!(!web_index_html.contains("id=\"pause-backdrop\""));
+    assert!(!web_index_html.contains("id=\"round-over-backdrop\""));
     assert!(!web_index_html.contains("#7da868"));
     let start_rects = start_menu_button_rects(&grid);
     assert_eq!(start_rects[0].left, start_rects[1].left);
     assert!(start_rects[0].bottom < start_rects[1].top);
     assert!(start_rects[1].bottom < start_rects[2].top);
 
-    // Level select matches web labels & exposes vertical items for every level + back
+    // Level select renders identically from Rust for every level + back
     game_state.screen = AppScreen::LevelSelect;
     game_state.menu_index = 0;
     let mut level_frame = String::new();
     render_frame(&game_state, &mut level_frame);
     for expected in ["SELECT LEVEL", "CHOOSE A RANGE", "LEVEL 1", "LEVEL 2", "BACK"] {
         assert!(level_frame.contains(expected), "level select missing {expected}");
-        assert!(web_index_html.contains(expected), "web/index.html missing {expected}");
     }
     let level_rects = level_select_button_rects(&grid);
     assert_eq!(level_rects.len(), available_levels().len() + 1);
@@ -684,17 +685,15 @@ fn web_bundle_matches_levels_and_avoids_stale_cache_first_sw() {
 
     let web_index_html =
         std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
-    for (level_index, level_entry) in available_levels().iter().enumerate() {
-        let expected_label = format!(">{}</button>", level_entry.label);
-        let expected_loader = format!("exports.wasm_load_level({level_index})");
+    for expected in [
+        "exports.wasm_menu_click",
+        "exports.wasm_menu_hover",
+        "exports.wasm_menu_select",
+        "exports.wasm_screen",
+    ] {
         assert!(
-            web_index_html.contains(&expected_label),
-            "web/index.html missing button for {}",
-            level_entry.label
-        );
-        assert!(
-            web_index_html.contains(&expected_loader),
-            "web/index.html missing loader call {expected_loader}"
+            web_index_html.contains(expected),
+            "web/index.html missing WASM menu bridge {expected}"
         );
     }
 
@@ -772,30 +771,25 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     }
     assert_eq!(round_over_button_rects(&grid, false).len(), 3);
 
-    // Web UI exposes the same pause & round-over options without duplicate primary class
+    // Web UI delegates StartMenu, LevelSelect, Pause & Round Over straight to Rust WASM (1:1 parity)
     let web_index_html =
         std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
-    for expected in [
-        "pause-backdrop",
-        "round-over-backdrop",
-        ">RESUME</button>",
-        ">NEXT LEVEL</button>",
-        ">RESTART</button>",
-        ">MAIN MENU</button>",
-        ">QUIT</button>",
-    ] {
-        assert!(
-            web_index_html.contains(expected),
-            "web/index.html missing {expected}"
-        );
-    }
-    assert!(
-        !web_index_html.contains("class=\"modal-btn primary\""),
-        "modal buttons must use .selected only so two buttons are never highlighted green"
-    );
+    assert!(!web_index_html.contains("class=\"modal-btn primary\""));
+    assert!(!web_index_html.contains("id=\"pause-backdrop\""));
+    assert!(!web_index_html.contains("id=\"round-over-backdrop\""));
 
-    // WASM renderer must suppress ASCII pause/round-over modals so HTML overlays never overlap them
+    // WASM renderer must match .exe StartMenu, LevelSelect & Round Over byte-for-byte
     wasm_init();
+    let wasm_start_len = wasm_render_frame();
+    let wasm_start_bytes = unsafe { std::slice::from_raw_parts(wasm_frame_ptr(), wasm_start_len) };
+    let wasm_start_frame =
+        std::str::from_utf8(wasm_start_bytes).expect("WASM start frame must be valid UTF-8");
+    let mut native_start = GameState::new(LevelConfig::level_1());
+    native_start.screen = AppScreen::StartMenu;
+    let mut native_start_frame = String::new();
+    render_frame(&native_start, &mut native_start_frame);
+    assert_eq!(wasm_start_frame, native_start_frame, "StartMenu must be 1:1 between .exe and WASM");
+
     wasm_load_level(0);
     for _ in 0..160 {
         wasm_tick(0.1);
@@ -806,8 +800,8 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     let wasm_frame =
         std::str::from_utf8(wasm_bytes).expect("WASM frame output must be valid UTF-8");
     assert!(
-        !wasm_frame.contains("ROUND OVER"),
-        "WASM canvas frame must not render duplicate ASCII ROUND OVER modal behind HTML overlay"
+        wasm_frame.contains("ROUND OVER"),
+        "WASM canvas frame must render the exact .exe ROUND OVER menu"
     );
 }
 
@@ -1110,8 +1104,8 @@ fn web_spacebar_and_settings_modal_guards_are_wired() {
         "web Spacebar should call wasm_start_charge() without overwriting aim"
     );
     assert!(
-        html.contains("if (isGameStarted && !isPausedOpen && !isSettingsOpen && !isMoveModeActive)"),
-        "web animation loop must freeze ticks while Settings or Move Mode is open"
+        html.contains("if (wasPlaying)"),
+        "web animation loop must freeze ticks while menu, Settings, or Move Mode is open"
     );
     assert!(
         html.contains("if (isSettingsOpen || isMoveModeActive)"),
