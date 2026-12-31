@@ -27,7 +27,7 @@
 ## Demo
 
 <div align="center">
-  <img src="assets/demo.png" alt="The Hunter Gameplay" width="100%">
+  <img src="assets/ref/demo.png" alt="The Hunter Gameplay" width="100%">
 </div>
 
 ---
