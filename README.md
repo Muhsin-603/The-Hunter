@@ -1,3 +1,6 @@
+<!-- markdownlint-disable MD033 MD041 -->
+<div align="center">
+
 # The Hunter
 
 [![Deploy Web PWA to GitHub Pages](https://img.shields.io/github/actions/workflow/status/Muhsin-603/The-Hunter/deploy-pages.yml?branch=main&label=pages&style=flat-square)](https://github.com/Muhsin-603/The-Hunter/actions)
@@ -10,6 +13,9 @@ A 2.5D angled 3/4 isometric archery game built in pure Rust for Web/Android PWA 
 [**Play Live Demo »**](https://muhsin-603.github.io/The-Hunter/)
 
 [Report Bug](https://github.com/Muhsin-603/The-Hunter/issues/new?labels=bug) · [Request Feature](https://github.com/Muhsin-603/The-Hunter/issues/new?labels=enhancement)
+
+</div>
+<!-- markdownlint-enable MD033 MD041 -->
 
 ---
 
