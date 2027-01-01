@@ -2,14 +2,14 @@
 
 ## Shared Visual Design Tokens
 - Panel bg `#0c0c0e` `(12, 12, 14)`, dim border `#4e545c` `(78, 84, 92)`, title cream `#f2ede4` `(242, 237, 228)`, title shadow `#8c3b2e` `(140, 59, 46)`, accent rust `#e06b48` `(224, 107, 72)`, main text `#e8eef4` `(232, 238, 244)`, muted `#8a929a`.
-- Selected item: borderless `▸ LABEL` (`\u{25b8}`) in rust `#e06b48` (zero solid green boxes, zero `[ ]` brackets). Only ONE item may be highlighted rust at a time (never hardcode `class="modal-btn primary"` on web modal buttons).
+- Selected item: solid-bg Unicode boxed button (`draw_boxed_button`) with rust `#e06b48` border/text + `▸ LABEL` (`\u{25b8}`); unselected uses dim `#4e545c` border + `#e8eef4` text (zero solid green boxes, zero `[ ]` brackets). Only ONE item may be highlighted rust at a time (never hardcode `class="modal-btn primary"` on web modal buttons).
 
 ## Screens & Menus
-- `StartMenu`: live atmospheric landscape backdrop (`draw_menu_backdrop`: Braille mountains, pine treeline, centered retro banded sun-dial, sparse meadow dots), bold cream block-pixel `THE HUNTER` title with rust drop-shadow, `2.5D ARCHERY RANGE`, borderless vertical stack (`START`, `SETTINGS`, plus `QUIT` on `.exe`).
-- `LevelSelect`: same live atmospheric backdrop, `SELECT LEVEL` / `CHOOSE A RANGE`, borderless vertical stack (`LEVEL 1..5`, `BACK`).
-- `Settings`: dark scrim over backdrop (borderless, no box). `.exe`: `SETTINGS` / `OPTIONS`, `AIM ARC ON`/`OFF`, `DONE`. Web: touch joystick toggle/size (`80–200px`)/move/reset persisted in `localStorage` with rust toggle/slider accents.
-- `Paused`: dark scrim over live frame (`PAUSED` / `LEVEL N`), borderless vertical stack (`RESUME`, `RESTART`, `MAIN MENU`, `QUIT`).
-- `Round Over`: dark scrim over live frame (`ROUND OVER` / `SCORE: N`), borderless vertical stack: conditional `NEXT LEVEL` (only when `next_level_index().is_some()`), `RESTART`, `MAIN MENU`, `QUIT`.
+- `StartMenu`: live atmospheric landscape backdrop (`draw_menu_backdrop`: Braille mountains, pine treeline, centered retro banded sun-dial, sparse meadow dots), bold cream block-pixel `THE HUNTER` title with rust drop-shadow, `2.5D ARCHERY RANGE`, 3-row boxed vertical stack (`START`, `SETTINGS`, plus `QUIT` on `.exe`, `22x3` with blank row gap).
+- `LevelSelect`: same live atmospheric backdrop, `SELECT LEVEL` header, number-only 3-column × 2-row tile grid (`1`..`6`, `16x5` boxed tiles with wide gaps, no `LEVEL N` labels) + top-left `12x3` `◂ BACK` box clear of bottom hint line.
+- `Settings`: dark scrim over backdrop. `.exe`: `SETTINGS` / `OPTIONS`, 3-row boxed rows (`AIM ARC ON`/`OFF`, `DONE`, `26x3`). Web: touch joystick toggle/size (`80–200px`)/move/reset persisted in `localStorage` with rust toggle/slider accents.
+- `Paused`: dark scrim over live frame (`PAUSED` / `LEVEL N`), 3-row boxed vertical stack (`RESUME`, `RESTART`, `MAIN MENU`, `QUIT`, `24x3` with blank row gap).
+- `Round Over`: dark scrim over live frame (`ROUND OVER` / `SCORE: N`), 3-row boxed vertical stack: conditional `NEXT LEVEL` (only when `next_level_index().is_some()`), `RESTART`, `MAIN MENU`, `QUIT` (`24x3` with blank row gap).
 
 ## Shared Hit-Test Rects (`.exe`)
 `src/assets.rs` exports `UiRect` + `start_menu_button_rects`, `level_select_button_rects`, `settings_button_rects`, `pause_menu_button_rects`, `round_over_button_rects`. `src/main.rs` maps mouse coordinates through `compute_terminal_viewport` / `map_terminal_point_to_grid` (crisp 1:1 centered `120x30`, resize prompt below `120x30`) and updates/clears on `Event::Resize` + per-frame `size()` refresh so menus and aiming stay accurate at any window size.

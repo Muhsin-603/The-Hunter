@@ -507,10 +507,16 @@ fn level_select_lists_level_1_and_loads_config_into_playing() {
     let mut frame_output = String::new();
     render_frame(&game_state, &mut frame_output);
     assert!(frame_output.contains("SELECT LEVEL"));
-    assert!(frame_output.contains("LEVEL 1"));
-    assert!(frame_output.contains("LEVEL 2"));
-    assert!(frame_output.contains("LEVEL 3"));
-    assert!(frame_output.contains("LEVEL 4"));
+    for number in 1..=6 {
+        assert!(
+            frame_output.contains(&format!("{number}")),
+            "level select should show tile number {number}"
+        );
+    }
+    assert!(
+        !frame_output.contains("LEVEL 1"),
+        "level select tiles should be number-only (no LEVEL N labels)"
+    );
     assert!(frame_output.contains("BACK"));
     assert!(!frame_output.contains("[ LEVEL 1 ]"));
 
@@ -567,23 +573,37 @@ fn desktop_menus_match_web_design_and_expose_consistent_hit_rects() {
     assert!(!web_index_html.contains("#7da868"));
     let start_rects = start_menu_button_rects(&grid);
     assert_eq!(start_rects[0].left, start_rects[1].left);
-    assert!(start_rects[0].bottom < start_rects[1].top);
-    assert!(start_rects[1].bottom < start_rects[2].top);
+    assert!(start_rects[0].bottom >= start_rects[0].top + 2, "start buttons should be boxed (>=3 rows)");
+    assert!(start_rects[0].bottom + 1 < start_rects[1].top, "start buttons need blank gap row");
+    assert!(start_rects[1].bottom + 1 < start_rects[2].top, "start buttons need blank gap row");
 
-    // Level select renders identically from Rust for every level + back
+    // Level select renders number-only 2x3 tiles + top-left BACK button from Rust
     game_state.screen = AppScreen::LevelSelect;
     game_state.menu_index = 0;
     let mut level_frame = String::new();
     render_frame(&game_state, &mut level_frame);
-    for expected in ["SELECT LEVEL", "CHOOSE A RANGE", "LEVEL 1", "LEVEL 2", "BACK"] {
+    for expected in ["SELECT LEVEL", "1", "2", "3", "4", "5", "6", "BACK"] {
         assert!(level_frame.contains(expected), "level select missing {expected}");
     }
+    assert!(!level_frame.contains("LEVEL 1"));
+    assert!(level_frame.contains('\u{250c}'), "level select should render boxed tiles");
     let level_rects = level_select_button_rects(&grid);
     assert_eq!(level_rects.len(), available_levels().len() + 1);
-    assert_eq!(level_rects[0].left, level_rects[1].left);
-    assert!(level_rects[0].bottom < level_rects[1].top);
+    // Row 1: tiles 0, 1, 2 share top row and stay spaced horizontally
+    assert_eq!(level_rects[0].top, level_rects[1].top);
+    assert_eq!(level_rects[1].top, level_rects[2].top);
+    assert!(level_rects[0].right + 1 < level_rects[1].left);
+    assert!(level_rects[1].right + 1 < level_rects[2].left);
+    // Row 2: tiles 3, 4, 5 sit cleanly below row 1
+    assert_eq!(level_rects[3].top, level_rects[4].top);
+    assert_eq!(level_rects[4].top, level_rects[5].top);
+    assert!(level_rects[0].bottom + 1 < level_rects[3].top);
+    assert!(level_rects[0].bottom >= level_rects[0].top + 4, "level tiles should be tall (>=5 rows)");
+    // Back button (last index) sits at top-left away from bottom hint line
+    let back_rect = level_rects[available_levels().len()];
+    assert!(back_rect.left < 10 && back_rect.top < 5);
 
-    // Settings matches web borderless panel aesthetic (header, toggle, DONE item)
+    // Settings matches web borderless panel aesthetic (header, boxed toggle, boxed DONE item)
     game_state.screen = AppScreen::Settings;
     game_state.menu_index = 0;
     let mut settings_frame = String::new();
@@ -592,7 +612,8 @@ fn desktop_menus_match_web_design_and_expose_consistent_hit_rects() {
         assert!(settings_frame.contains(expected), "settings missing {expected}");
     }
     let settings_rects = settings_button_rects(&grid);
-    assert!(settings_rects[0].bottom < settings_rects[1].top);
+    assert!(settings_rects[0].bottom >= settings_rects[0].top + 2);
+    assert!(settings_rects[0].bottom + 1 < settings_rects[1].top);
 }
 
 #[test]
@@ -739,9 +760,10 @@ fn pause_and_round_over_menus_support_next_level_restart_main_menu_and_quit() {
     }
     assert!(!pause_frame.contains("[ RESUME ]"));
     let pause_rects = pause_menu_button_rects(&grid);
-    assert!(pause_rects[0].bottom < pause_rects[1].top);
-    assert!(pause_rects[1].bottom < pause_rects[2].top);
-    assert!(pause_rects[2].bottom < pause_rects[3].top);
+    assert!(pause_rects[0].bottom >= pause_rects[0].top + 2);
+    assert!(pause_rects[0].bottom + 1 < pause_rects[1].top);
+    assert!(pause_rects[1].bottom + 1 < pause_rects[2].top);
+    assert!(pause_rects[2].bottom + 1 < pause_rects[3].top);
 
     game_state.resume();
     assert_eq!(game_state.screen, AppScreen::Playing);
@@ -1090,6 +1112,10 @@ fn tiny_grid_modals_render_without_underflow_panic() {
     let mut game_state = GameState::new(config);
     let mut frame_output = String::new();
 
+    game_state.screen = AppScreen::StartMenu;
+    render_frame(&game_state, &mut frame_output);
+    game_state.screen = AppScreen::LevelSelect;
+    render_frame(&game_state, &mut frame_output);
     game_state.screen = AppScreen::Paused;
     render_frame(&game_state, &mut frame_output);
     game_state.screen = AppScreen::Settings;

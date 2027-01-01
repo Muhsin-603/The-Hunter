@@ -1611,6 +1611,7 @@ impl UiRect {
 }
 
 const UI_PANEL_BG: RgbColor = (12, 12, 14);
+const UI_BORDER_DIM: RgbColor = (78, 84, 92);
 const UI_ACCENT_RUST: RgbColor = (224, 107, 72);
 const UI_TITLE_CREAM: RgbColor = (242, 237, 228);
 const UI_TITLE_SHADOW: RgbColor = (140, 59, 46);
@@ -1634,33 +1635,90 @@ fn set_cell_fg_bg(
     }
 }
 
-fn draw_menu_item(canvas: &mut MixedCanvas, rect: UiRect, label: &str, is_selected: bool) {
-    let row = rect.top as i32;
-    let col = rect.left as i32;
-    if is_selected {
-        canvas.set_char_color(col, row, '\u{25b8}', UI_ACCENT_RUST);
+fn draw_boxed_button(canvas: &mut MixedCanvas, rect: UiRect, label: &str, is_selected: bool) {
+    let left = rect.left as i32;
+    let right = rect.right as i32;
+    let top = rect.top as i32;
+    let bottom = rect.bottom as i32;
+    if right < left || bottom < top {
+        return;
     }
+
+    let border_color = if is_selected {
+        UI_ACCENT_RUST
+    } else {
+        UI_BORDER_DIM
+    };
     let text_color = if is_selected {
         UI_ACCENT_RUST
     } else {
         UI_TEXT_MAIN
     };
-    for (offset, character) in label.chars().enumerate() {
-        canvas.set_char_color(col + 2 + offset as i32, row, character, text_color);
+
+    // Fill interior with solid panel bg so meadow dots never bleed through buttons.
+    for row in top..=bottom {
+        for col in left..=right {
+            set_cell_fg_bg(canvas, col, row, ' ', text_color, UI_PANEL_BG);
+        }
+    }
+
+    // Single-line Unicode border when box is at least 3x3 cells.
+    if right >= left + 2 && bottom >= top + 2 {
+        set_cell_fg_bg(canvas, left, top, '\u{250c}', border_color, UI_PANEL_BG);
+        set_cell_fg_bg(canvas, right, top, '\u{2510}', border_color, UI_PANEL_BG);
+        set_cell_fg_bg(canvas, left, bottom, '\u{2514}', border_color, UI_PANEL_BG);
+        set_cell_fg_bg(canvas, right, bottom, '\u{2518}', border_color, UI_PANEL_BG);
+        for col in (left + 1)..right {
+            set_cell_fg_bg(canvas, col, top, '\u{2500}', border_color, UI_PANEL_BG);
+            set_cell_fg_bg(canvas, col, bottom, '\u{2500}', border_color, UI_PANEL_BG);
+        }
+        for row in (top + 1)..bottom {
+            set_cell_fg_bg(canvas, left, row, '\u{2502}', border_color, UI_PANEL_BG);
+            set_cell_fg_bg(canvas, right, row, '\u{2502}', border_color, UI_PANEL_BG);
+        }
+    }
+
+    let label_row = top + (bottom - top) / 2;
+    let display_text = if is_selected {
+        format!("\u{25b8} {label}")
+    } else {
+        label.to_string()
+    };
+    let text_width = display_text.chars().count() as i32;
+    let box_width = right - left + 1;
+    let text_start_col = left + (box_width - text_width).max(0) / 2;
+    for (offset, character) in display_text.chars().enumerate() {
+        let target_col = text_start_col + offset as i32;
+        if target_col <= right {
+            set_cell_fg_bg(canvas, target_col, label_row, character, text_color, UI_PANEL_BG);
+        }
     }
 }
 
-fn vertical_menu_rects(grid: &GridConfig, top_row: u16, count: usize, width: u16, step: u16) -> Vec<UiRect> {
-    let left = (grid.width as u16).saturating_sub(width) / 2;
-    let right = left + width - 1;
+fn vertical_boxed_menu_rects(
+    grid: &GridConfig,
+    top_row: u16,
+    count: usize,
+    width: u16,
+    button_height: u16,
+    row_gap: u16,
+) -> Vec<UiRect> {
+    let clamped_width = width.min(grid.width as u16).max(1);
+    let left = (grid.width as u16).saturating_sub(clamped_width) / 2;
+    let right = left + clamped_width - 1;
+    let step = button_height + row_gap;
+    let max_row = grid.height.saturating_sub(1) as u16;
     (0..count)
         .map(|index| {
-            let row = top_row + (index as u16 * step);
+            let top = top_row.saturating_add(index as u16 * step).min(max_row);
+            let bottom = top
+                .saturating_add(button_height.saturating_sub(1))
+                .min(max_row);
             UiRect {
                 left,
                 right,
-                top: row,
-                bottom: row,
+                top,
+                bottom,
             }
         })
         .collect()
@@ -1669,42 +1727,70 @@ fn vertical_menu_rects(grid: &GridConfig, top_row: u16, count: usize, width: u16
 /// Shared hit-test rectangles for Start Menu items: `[START, SETTINGS, QUIT]`.
 pub fn start_menu_button_rects(grid: &GridConfig) -> [UiRect; 3] {
     let center_row = grid.height as u16 / 2;
-    let rects = vertical_menu_rects(grid, center_row + 4, 3, 14, 2);
+    let rects = vertical_boxed_menu_rects(grid, center_row, 3, 22, 3, 1);
     [rects[0], rects[1], rects[2]]
 }
 
-/// Shared hit-test rectangles for Level Select items: `[LEVEL 1, ..., BACK]`.
+/// Shared hit-test rectangles for Level Select: number-only 3-column tile grid + top-left `BACK`.
 pub fn level_select_button_rects(grid: &GridConfig) -> Vec<UiRect> {
+    let level_count = available_levels().len();
+    let columns = 3usize;
+    let tile_width = 16u16;
+    let tile_height = 5u16;
+    let column_gap = 6u16;
+    let row_gap = 2u16;
+    let grid_width = (columns as u16 * tile_width) + ((columns as u16 - 1) * column_gap);
+    let start_left = (grid.width as u16).saturating_sub(grid_width) / 2;
     let center_row = grid.height as u16 / 2;
-    let count = available_levels().len() + 1;
-    vertical_menu_rects(grid, center_row, count, 14, 2)
+    let start_top = center_row.saturating_sub(2);
+    let max_col = grid.width.saturating_sub(1) as u16;
+    let max_row = grid.height.saturating_sub(1) as u16;
+
+    let mut rects = Vec::with_capacity(level_count + 1);
+    for index in 0..level_count {
+        let grid_col = (index % columns) as u16;
+        let grid_row = (index / columns) as u16;
+        let left = start_left
+            .saturating_add(grid_col * (tile_width + column_gap))
+            .min(max_col);
+        let right = left.saturating_add(tile_width - 1).min(max_col);
+        let top = start_top
+            .saturating_add(grid_row * (tile_height + row_gap))
+            .min(max_row);
+        let bottom = top.saturating_add(tile_height - 1).min(max_row);
+        rects.push(UiRect {
+            left,
+            right,
+            top,
+            bottom,
+        });
+    }
+
+    // Top-left BACK button clear of bottom hint line and level tiles.
+    let back_left = 3u16.min(max_col);
+    let back_right = back_left.saturating_add(11).min(max_col);
+    let back_top = 1u16.min(max_row);
+    let back_bottom = back_top.saturating_add(2).min(max_row);
+    rects.push(UiRect {
+        left: back_left,
+        right: back_right,
+        top: back_top,
+        bottom: back_bottom,
+    });
+    rects
 }
 
 /// Shared hit-test rectangles for Settings modal: `[AIM ARC toggle, DONE item]`.
 pub fn settings_button_rects(grid: &GridConfig) -> [UiRect; 2] {
     let center_row = grid.height as u16 / 2;
-    let width = 20u16;
-    let left = (grid.width as u16).saturating_sub(width) / 2;
-    let right = left + width - 1;
-    let toggle_rect = UiRect {
-        left,
-        right,
-        top: center_row.saturating_sub(1),
-        bottom: center_row.saturating_sub(1),
-    };
-    let done_rect = UiRect {
-        left,
-        right,
-        top: center_row + 1,
-        bottom: center_row + 1,
-    };
-    [toggle_rect, done_rect]
+    let rects = vertical_boxed_menu_rects(grid, center_row.saturating_sub(3), 2, 26, 3, 1);
+    [rects[0], rects[1]]
 }
 
 /// Shared hit-test rectangles for Pause menu: `[RESUME, RESTART, MAIN MENU, QUIT]`.
 pub fn pause_menu_button_rects(grid: &GridConfig) -> [UiRect; 4] {
     let center_row = grid.height as u16 / 2;
-    let rects = vertical_menu_rects(grid, center_row.saturating_sub(2), 4, 16, 2);
+    let rects = vertical_boxed_menu_rects(grid, center_row.saturating_sub(6), 4, 24, 3, 1);
     [rects[0], rects[1], rects[2], rects[3]]
 }
 
@@ -1713,11 +1799,11 @@ pub fn round_over_button_rects(grid: &GridConfig, has_next_level: bool) -> Vec<U
     let center_row = grid.height as u16 / 2;
     let count = if has_next_level { 4 } else { 3 };
     let top_row = if has_next_level {
-        center_row.saturating_sub(2)
+        center_row.saturating_sub(6)
     } else {
-        center_row.saturating_sub(1)
+        center_row.saturating_sub(4)
     };
-    vertical_menu_rects(grid, top_row, count, 16, 2)
+    vertical_boxed_menu_rects(grid, top_row, count, 24, 3, 1)
 }
 
 fn fill_modal_scrim(canvas: &mut MixedCanvas, grid: &GridConfig, top: u16, bottom: u16) {
@@ -1748,26 +1834,38 @@ fn draw_pause_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
     let center_row = grid.height as u16 / 2;
     let level_tag = format!("LEVEL {}", game_state.current_level_index + 1);
-    fill_modal_scrim(canvas, grid, center_row.saturating_sub(6), center_row + 6);
-    draw_modal_header(canvas, grid, center_row.saturating_sub(5), "PAUSED", &level_tag);
+    let max_row = grid.height.saturating_sub(1) as u16;
+    fill_modal_scrim(
+        canvas,
+        grid,
+        center_row.saturating_sub(11),
+        center_row.saturating_add(10).min(max_row),
+    );
+    draw_modal_header(canvas, grid, center_row.saturating_sub(9), "PAUSED", &level_tag);
     let rects = pause_menu_button_rects(grid);
     let labels = ["RESUME", "RESTART", "MAIN MENU", "QUIT"];
     for (index, (rect, label)) in rects.iter().zip(labels.iter()).enumerate() {
-        draw_menu_item(canvas, *rect, label, index == game_state.menu_index);
+        draw_boxed_button(canvas, *rect, label, index == game_state.menu_index);
     }
 }
 
 fn draw_round_over_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
     let center_row = grid.height as u16 / 2;
+    let max_row = grid.height.saturating_sub(1) as u16;
     let has_next_level = game_state.next_level_index().is_some();
     let score_label = format!("SCORE: {}", game_state.score);
     let header_top = if has_next_level {
-        center_row.saturating_sub(5)
+        center_row.saturating_sub(9)
     } else {
-        center_row.saturating_sub(4)
+        center_row.saturating_sub(7)
     };
-    fill_modal_scrim(canvas, grid, header_top.saturating_sub(1), center_row + 6);
+    fill_modal_scrim(
+        canvas,
+        grid,
+        header_top.saturating_sub(2),
+        center_row.saturating_add(10).min(max_row),
+    );
     draw_modal_header(canvas, grid, header_top, "ROUND OVER", &score_label);
     let rects = round_over_button_rects(grid, has_next_level);
     let labels: Vec<&str> = if has_next_level {
@@ -1776,7 +1874,7 @@ fn draw_round_over_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
         vec!["RESTART", "MAIN MENU", "QUIT"]
     };
     for (index, (rect, label)) in rects.iter().zip(labels.iter()).enumerate() {
-        draw_menu_item(canvas, *rect, label, index == game_state.menu_index);
+        draw_boxed_button(canvas, *rect, label, index == game_state.menu_index);
     }
 }
 
@@ -1906,13 +2004,13 @@ fn draw_start_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: us
     let height = canvas.height as i32;
     let center_row = height / 2;
 
-    draw_pixel_title(canvas, center_row - 2);
-    draw_centered_text(canvas, center_row + 2, "2.5D ARCHERY RANGE", UI_TEXT_MUTED);
+    draw_pixel_title(canvas, (center_row - 6).max(1));
+    draw_centered_text(canvas, (center_row - 2).max(4), "2.5D ARCHERY RANGE", UI_TEXT_MUTED);
 
     let button_rects = start_menu_button_rects(grid);
     let button_labels = ["START", "SETTINGS", "QUIT"];
     for (index, (rect, label)) in button_rects.iter().zip(button_labels.iter()).enumerate() {
-        draw_menu_item(canvas, *rect, label, index == menu_index);
+        draw_boxed_button(canvas, *rect, label, index == menu_index);
     }
 
     draw_centered_text(
@@ -1928,18 +2026,17 @@ fn draw_level_select_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_in
     let height = canvas.height as i32;
     let center_row = height / 2;
 
-    draw_centered_text(canvas, center_row - 3, "SELECT LEVEL", UI_TITLE_CREAM);
-    draw_centered_text(canvas, center_row - 2, "CHOOSE A RANGE", UI_TEXT_MUTED);
+    draw_centered_text(canvas, (center_row - 5).max(1), "SELECT LEVEL", UI_TITLE_CREAM);
 
     let levels = available_levels();
     let button_rects = level_select_button_rects(grid);
     for (index, rect) in button_rects.iter().enumerate() {
-        let label = if let Some(level_entry) = levels.get(index) {
-            level_entry.label
+        if let Some(level_entry) = levels.get(index) {
+            let number_label = level_entry.number.to_string();
+            draw_boxed_button(canvas, *rect, &number_label, index == menu_index);
         } else {
-            "BACK"
-        };
-        draw_menu_item(canvas, *rect, label, index == menu_index);
+            draw_boxed_button(canvas, *rect, "\u{25c2} BACK", index == menu_index);
+        }
     }
 
     draw_centered_text(
@@ -1955,9 +2052,15 @@ fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
     let grid = &game_state.config.grid;
     let height = canvas.height as i32;
     let center_row = height / 2;
+    let max_row = grid.height.saturating_sub(1) as u16;
 
-    fill_modal_scrim(canvas, grid, (center_row - 5).max(0) as u16, (center_row + 4).max(0) as u16);
-    draw_modal_header(canvas, grid, (center_row - 4).max(0) as u16, "SETTINGS", "OPTIONS");
+    fill_modal_scrim(
+        canvas,
+        grid,
+        (center_row - 7).max(0) as u16,
+        (center_row + 5).max(0).min(max_row as i32) as u16,
+    );
+    draw_modal_header(canvas, grid, (center_row - 6).max(0) as u16, "SETTINGS", "OPTIONS");
 
     let rects = settings_button_rects(grid);
     let aim_label = if game_state.show_aim_arc {
@@ -1965,8 +2068,8 @@ fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
     } else {
         "AIM ARC   OFF"
     };
-    draw_menu_item(canvas, rects[0], aim_label, game_state.menu_index == 0);
-    draw_menu_item(canvas, rects[1], "DONE", game_state.menu_index == 1);
+    draw_boxed_button(canvas, rects[0], aim_label, game_state.menu_index == 0);
+    draw_boxed_button(canvas, rects[1], "DONE", game_state.menu_index == 1);
 
     draw_centered_text(
         canvas,
