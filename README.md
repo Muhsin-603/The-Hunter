@@ -37,6 +37,7 @@ A 2.5D angled 3/4 isometric archery game built in pure Rust for Web/Android PWA 
   - [Build & Test](#build--test)
 - [Roadmap](#roadmap)
 - [Contributing](#contributing)
+- [Contributors](#contributors)
 - [License](#license)
 - [Contact](#contact)
 
@@ -221,6 +222,14 @@ See the [open issues](https://github.com/Muhsin-603/The-Hunter/issues) for propo
 ## Contributing
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and PR steps.
+
+---
+
+## Contributors
+
+Thanks to everyone who has contributed to **The Hunter** — sorted live by commit count:
+
+[![Contributors](https://contrib.rocks/image?repo=Muhsin-603/The-Hunter)](https://github.com/Muhsin-603/The-Hunter/graphs/contributors)
 
 ---
 
