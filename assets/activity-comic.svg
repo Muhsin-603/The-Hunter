@@ -10,7 +10,7 @@
   <!-- Total commits comic pill -->
   <rect x="574" y="18" width="160" height="34" rx="17" fill="#18181b"/>
   <rect x="570" y="14" width="160" height="34" rx="17" fill="#f2b84b" stroke="#18181b" stroke-width="2.6"/>
-  <text x="650" y="36" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="14" font-weight="900" fill="#18181b">67 COMMITS</text>
+  <text x="650" y="36" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="14" font-weight="900" fill="#18181b">69 COMMITS</text>
   <circle cx="68" cy="86" r="1.4" fill="#d9d1c2"/>
   <circle cx="68" cy="108" r="1.4" fill="#d9d1c2"/>
   <circle cx="68" cy="130" r="1.4" fill="#d9d1c2"/>
@@ -223,7 +223,7 @@
   <text x="572.2" y="254.0" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="11" font-weight="700" fill="#18181b">12-31</text>
   <g transform="rotate(0.8 632.9 234.0)"><rect x="617.9" y="207.6" width="38.0" height="30.4" rx="4" fill="#18181b"/><rect x="613.9" y="203.6" width="38.0" height="30.4" rx="4" fill="#f2b84b" stroke="#18181b" stroke-width="2.6"/><text x="632.9" y="197.6" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="12" font-weight="900" fill="#18181b">3</text></g>
   <text x="632.9" y="254.0" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="11" font-weight="700" fill="#18181b">01-01</text>
-  <g transform="rotate(-0.8 693.6 234.0)"><rect x="678.6" y="156.9" width="38.0" height="81.1" rx="4" fill="#18181b"/><rect x="674.6" y="152.9" width="38.0" height="81.1" rx="4" fill="#5aa9e6" stroke="#18181b" stroke-width="2.6"/><text x="693.6" y="146.9" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="12" font-weight="900" fill="#18181b">8</text></g>
+  <g transform="rotate(-0.8 693.6 234.0)"><rect x="678.6" y="136.7" width="38.0" height="101.3" rx="4" fill="#18181b"/><rect x="674.6" y="132.7" width="38.0" height="101.3" rx="4" fill="#5aa9e6" stroke="#18181b" stroke-width="2.6"/><text x="693.6" y="126.7" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="12" font-weight="900" fill="#18181b">10</text></g>
   <text x="693.6" y="254.0" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="11" font-weight="700" fill="#18181b">01-02</text>
   <text x="380" y="276" text-anchor="middle" font-family="Comic Sans MS, Trebuchet MS, sans-serif" font-size="11" font-weight="700" fill="#52525b">ACTIVE COMMIT DAYS (LAST 11) · AUTO-UPDATED</text>
 </svg>
