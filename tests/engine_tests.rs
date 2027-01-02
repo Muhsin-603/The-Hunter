@@ -2647,7 +2647,22 @@ fn android_apk_wrapper_is_configured_for_auto_update_and_offline_fallback() {
 
     assert!(android_readme.contains("build-all.bat"));
     assert!(android_readme.contains("gradlew.bat assembleDebug"));
+    assert!(android_readme.contains("standalone\\the-hunter.apk"));
     assert!(icon_fg.contains("#d8dce0") && icon_fg.contains("#2c3238"));
+
+    let root_gradle = std::fs::read_to_string("android/build.gradle.kts")
+        .expect("android/build.gradle.kts must exist");
+    assert!(root_gradle.contains("8.6.1"));
+
+    let standalone_apk = std::path::Path::new("standalone/the-hunter.apk");
+    if standalone_apk.exists() {
+        let apk_bytes = std::fs::read(standalone_apk).expect("read standalone/the-hunter.apk");
+        assert!(apk_bytes.len() > 1024, "standalone/the-hunter.apk must be non-empty");
+        assert!(
+            apk_bytes.starts_with(b"PK\x03\x04"),
+            "standalone/the-hunter.apk must be a valid APK/ZIP archive"
+        );
+    }
 }
 
 #[test]
