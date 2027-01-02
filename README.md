@@ -236,6 +236,10 @@ Thanks to everyone who has contributed to **The Hunter** — sorted live by comm
 
 [![Contributors](https://contrib.rocks/image?repo=Muhsin-603/The-Hunter)](https://github.com/Muhsin-603/The-Hunter/graphs/contributors)
 
+## Activity
+
+[![Muhsin-603's Activity Graph](https://github-readme-activity-graph.vercel.app/graph?username=Muhsin-603&theme=github-dark&hide_border=true)](https://github.com/Muhsin-603/The-Hunter/graphs/commit-activity)
+
 ---
 
 ## License
