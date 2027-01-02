@@ -2563,6 +2563,30 @@ fn readme_matches_level_count_and_avoids_stale_counts() {
         readme.contains("mailto:muhsinpootheri@gmail.com"),
         "README.md email must use mailto link (MD034)"
     );
+    if std::path::Path::new("android/app/src/main/AndroidManifest.xml").exists() {
+        assert!(
+            readme.contains("android/"),
+            "README.md must list android/ in Project Structure"
+        );
+        assert!(
+            readme.contains("the-hunter.apk"),
+            "README.md must document the-hunter.apk output"
+        );
+        assert!(
+            !readme.contains("- [ ] Android"),
+            "README.md roadmap must mark Android APK wrapper as done (- [x])"
+        );
+        assert!(
+            !readme.contains("<!-- | **Android APK**"),
+            "README.md must not leave Android APK Play Now row commented out"
+        );
+    }
+    if std::path::Path::new("web/shell-version.json").exists() {
+        assert!(
+            readme.contains("shell-version.json"),
+            "README.md must list web/shell-version.json in Project Structure"
+        );
+    }
 }
 
 #[test]

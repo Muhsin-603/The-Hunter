@@ -86,8 +86,7 @@ See [**LEVELS.md**](LEVELS.md) for the full breakdown of each level's arrows, ti
 | **Offline Single File** | Double-click `standalone/the-hunter.html` in any browser (no server required) |
 | **Windows Terminal** | Run `.\standalone\the-hunter.exe` or `.\target\release\the-hunter.exe` (local testing) |
 
-<!-- EDIT: Add Android APK or itch.io links here -->
-<!-- | **Android APK** | [Download link](#) | -->
+| **Android APK** | Download from [Latest Release](https://github.com/Muhsin-603/The-Hunter/releases/latest) (or local `standalone/the-hunter.apk`) |
 
 ---
 
@@ -136,9 +135,15 @@ The-Hunter/
 │   ├── index.html         # Canvas host, touch joystick & web-only Settings modal (menus rendered by WASM)
 │   ├── manifest.json      # Fullscreen landscape PWA manifest
 │   ├── sw.js              # Network-first offline service worker
+│   ├── shell-version.json # Minimum Android shell version for update prompts
 │   ├── icon.svg           # App icon
 │   └── the_hunter.wasm    # Compiled Rust WASM module
+├── android/               # Minimal Kotlin WebView APK wrapper (auto-update + offline fallback)
+│   ├── app/               # Gradle app module, MainActivity.kt & adaptive vector icon
+│   ├── gradlew.bat        # Gradle wrapper (called by build-all.bat)
+│   └── README.md          # Android build & update docs
 ├── standalone/            # Git-ignored local standalone outputs
+│   ├── the-hunter.apk     # Local Android debug APK build
 │   ├── the-hunter.html    # Self-contained offline HTML (base64-embedded WASM)
 │   └── the-hunter.exe     # Copy of release Windows executable
 ├── assets/                # Source PNG assets (player, target, arrow, pole, seagull, knights, cube)
@@ -212,7 +217,7 @@ The-Hunter/
 - [x] Self-contained standalone HTML & `.exe` sync
 - [x] Movable & resizable phone joystick
 - [ ] Level 7+ (new enemy types, wind patterns, obstacles)
-- [ ] Android `.apk` wrapper
+- [x] Android `.apk` wrapper (WebView auto-update + offline fallback)
 - [ ] Sound effects / feedback
 
 See the [open issues](https://github.com/Muhsin-603/The-Hunter/issues) for proposed features and known issues.
