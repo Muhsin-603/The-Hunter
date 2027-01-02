@@ -93,57 +93,57 @@ pub extern "C" fn wasm_screen() -> u32 {
     })
 }
 
+fn menu_button_index_at(
+    game_state: &GameState,
+    cursor_column: u16,
+    cursor_row: u16,
+) -> Option<usize> {
+    let grid = game_state.config.grid;
+    match game_state.screen {
+        AppScreen::StartMenu => start_menu_button_rects(&grid)
+            .iter()
+            .position(|rect| rect.contains(cursor_column, cursor_row)),
+        AppScreen::LevelSelect => level_select_button_rects(&grid)
+            .iter()
+            .position(|rect| rect.contains(cursor_column, cursor_row)),
+        AppScreen::Paused => pause_menu_button_rects(&grid)
+            .iter()
+            .position(|rect| rect.contains(cursor_column, cursor_row)),
+        AppScreen::Playing if game_state.round_over => {
+            round_over_button_rects(&grid, game_state.next_level_index().is_some())
+                .iter()
+                .position(|rect| rect.contains(cursor_column, cursor_row))
+        }
+        _ => None,
+    }
+}
+
 #[no_mangle]
-pub extern "C" fn wasm_menu_hover(cursor_column: u16, cursor_row: u16) {
+pub extern "C" fn wasm_set_menu_highlight_visible(visible: u32) {
+    WASM_GAME_STATE.with(|state_cell| {
+        state_cell.borrow_mut().show_menu_highlight = visible != 0;
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn wasm_menu_hover(cursor_column: u16, cursor_row: u16) -> u32 {
     WASM_GAME_STATE.with(|state_cell| {
         let mut game_state = state_cell.borrow_mut();
-        let grid = game_state.config.grid;
-        let hit_index = match game_state.screen {
-            AppScreen::StartMenu => start_menu_button_rects(&grid)
-                .iter()
-                .position(|rect| rect.contains(cursor_column, cursor_row)),
-            AppScreen::LevelSelect => level_select_button_rects(&grid)
-                .iter()
-                .position(|rect| rect.contains(cursor_column, cursor_row)),
-            AppScreen::Paused => pause_menu_button_rects(&grid)
-                .iter()
-                .position(|rect| rect.contains(cursor_column, cursor_row)),
-            AppScreen::Playing if game_state.round_over => {
-                round_over_button_rects(&grid, game_state.next_level_index().is_some())
-                    .iter()
-                    .position(|rect| rect.contains(cursor_column, cursor_row))
-            }
-            _ => None,
-        };
-        if let Some(index) = hit_index {
+        if let Some(index) = menu_button_index_at(&game_state, cursor_column, cursor_row) {
             game_state.menu_index = index;
+            game_state.show_menu_highlight = true;
+            1
+        } else {
+            0
         }
-    });
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn wasm_menu_click(cursor_column: u16, cursor_row: u16) -> u32 {
     WASM_GAME_STATE.with(|state_cell| {
         let mut game_state = state_cell.borrow_mut();
-        let grid = game_state.config.grid;
-        let hit_index = match game_state.screen {
-            AppScreen::StartMenu => start_menu_button_rects(&grid)
-                .iter()
-                .position(|rect| rect.contains(cursor_column, cursor_row)),
-            AppScreen::LevelSelect => level_select_button_rects(&grid)
-                .iter()
-                .position(|rect| rect.contains(cursor_column, cursor_row)),
-            AppScreen::Paused => pause_menu_button_rects(&grid)
-                .iter()
-                .position(|rect| rect.contains(cursor_column, cursor_row)),
-            AppScreen::Playing if game_state.round_over => {
-                round_over_button_rects(&grid, game_state.next_level_index().is_some())
-                    .iter()
-                    .position(|rect| rect.contains(cursor_column, cursor_row))
-            }
-            _ => None,
-        };
-        if let Some(index) = hit_index {
+        if let Some(index) = menu_button_index_at(&game_state, cursor_column, cursor_row) {
             game_state.menu_index = index;
             activate_menu_index(&mut game_state)
         } else {

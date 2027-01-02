@@ -1845,7 +1845,12 @@ fn draw_pause_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
     let rects = pause_menu_button_rects(grid);
     let labels = ["RESUME", "RESTART", "MAIN MENU", "QUIT"];
     for (index, (rect, label)) in rects.iter().zip(labels.iter()).enumerate() {
-        draw_boxed_button(canvas, *rect, label, index == game_state.menu_index);
+        draw_boxed_button(
+            canvas,
+            *rect,
+            label,
+            game_state.show_menu_highlight && index == game_state.menu_index,
+        );
     }
 }
 
@@ -1874,7 +1879,12 @@ fn draw_round_over_menu(canvas: &mut MixedCanvas, game_state: &GameState) {
         vec!["RESTART", "MAIN MENU", "QUIT"]
     };
     for (index, (rect, label)) in rects.iter().zip(labels.iter()).enumerate() {
-        draw_boxed_button(canvas, *rect, label, index == game_state.menu_index);
+        draw_boxed_button(
+            canvas,
+            *rect,
+            label,
+            game_state.show_menu_highlight && index == game_state.menu_index,
+        );
     }
 }
 
@@ -1999,7 +2009,12 @@ fn draw_pixel_title(canvas: &mut MixedCanvas, top_row: i32) {
     }
 }
 
-fn draw_start_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: usize) {
+fn draw_start_screen(
+    canvas: &mut MixedCanvas,
+    grid: &GridConfig,
+    menu_index: usize,
+    show_menu_highlight: bool,
+) {
     draw_menu_backdrop(canvas);
     let height = canvas.height as i32;
     let center_row = height / 2;
@@ -2010,7 +2025,7 @@ fn draw_start_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: us
     let button_rects = start_menu_button_rects(grid);
     let button_labels = ["START", "SETTINGS", "QUIT"];
     for (index, (rect, label)) in button_rects.iter().zip(button_labels.iter()).enumerate() {
-        draw_boxed_button(canvas, *rect, label, index == menu_index);
+        draw_boxed_button(canvas, *rect, label, show_menu_highlight && index == menu_index);
     }
 
     draw_centered_text(
@@ -2021,7 +2036,12 @@ fn draw_start_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: us
     );
 }
 
-fn draw_level_select_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_index: usize) {
+fn draw_level_select_screen(
+    canvas: &mut MixedCanvas,
+    grid: &GridConfig,
+    menu_index: usize,
+    show_menu_highlight: bool,
+) {
     draw_menu_backdrop(canvas);
     let height = canvas.height as i32;
     let center_row = height / 2;
@@ -2031,11 +2051,12 @@ fn draw_level_select_screen(canvas: &mut MixedCanvas, grid: &GridConfig, menu_in
     let levels = available_levels();
     let button_rects = level_select_button_rects(grid);
     for (index, rect) in button_rects.iter().enumerate() {
+        let is_selected = show_menu_highlight && index == menu_index;
         if let Some(level_entry) = levels.get(index) {
             let number_label = level_entry.number.to_string();
-            draw_boxed_button(canvas, *rect, &number_label, index == menu_index);
+            draw_boxed_button(canvas, *rect, &number_label, is_selected);
         } else {
-            draw_boxed_button(canvas, *rect, "\u{25c2} BACK", index == menu_index);
+            draw_boxed_button(canvas, *rect, "\u{25c2} BACK", is_selected);
         }
     }
 
@@ -2068,8 +2089,18 @@ fn draw_settings_screen(canvas: &mut MixedCanvas, game_state: &GameState) {
     } else {
         "AIM ARC   OFF"
     };
-    draw_boxed_button(canvas, rects[0], aim_label, game_state.menu_index == 0);
-    draw_boxed_button(canvas, rects[1], "DONE", game_state.menu_index == 1);
+    draw_boxed_button(
+        canvas,
+        rects[0],
+        aim_label,
+        game_state.show_menu_highlight && game_state.menu_index == 0,
+    );
+    draw_boxed_button(
+        canvas,
+        rects[1],
+        "DONE",
+        game_state.show_menu_highlight && game_state.menu_index == 1,
+    );
 
     draw_centered_text(
         canvas,
@@ -2086,10 +2117,18 @@ fn build_game_canvas(game_state: &GameState, draw_modals: bool) -> MixedCanvas {
     let mut canvas = MixedCanvas::new(grid.width, grid.height);
 
     match game_state.screen {
-        AppScreen::StartMenu => draw_start_screen(&mut canvas, grid, game_state.menu_index),
-        AppScreen::LevelSelect => {
-            draw_level_select_screen(&mut canvas, grid, game_state.menu_index)
-        }
+        AppScreen::StartMenu => draw_start_screen(
+            &mut canvas,
+            grid,
+            game_state.menu_index,
+            game_state.show_menu_highlight,
+        ),
+        AppScreen::LevelSelect => draw_level_select_screen(
+            &mut canvas,
+            grid,
+            game_state.menu_index,
+            game_state.show_menu_highlight,
+        ),
         AppScreen::Settings => draw_settings_screen(&mut canvas, game_state),
         AppScreen::Playing | AppScreen::Paused => {
             draw_background_and_ground(&mut canvas, game_state);

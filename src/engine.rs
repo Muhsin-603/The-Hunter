@@ -456,6 +456,7 @@ pub struct GameState {
     pub round_over: bool,
     pub screen: AppScreen,
     pub menu_index: usize,
+    pub show_menu_highlight: bool,
     pub show_aim_arc: bool,
     pub current_level_index: usize,
 }
@@ -535,6 +536,7 @@ impl GameState {
             round_over: false,
             screen: AppScreen::Playing,
             menu_index: 0,
+            show_menu_highlight: true,
             show_aim_arc: true,
             current_level_index: 0,
         }
@@ -559,18 +561,22 @@ impl GameState {
     pub fn menu_prev(&mut self) {
         let item_count = self.current_menu_item_count();
         self.menu_index = (self.menu_index + item_count - 1) % item_count;
+        self.show_menu_highlight = true;
     }
 
     pub fn menu_next(&mut self) {
         let item_count = self.current_menu_item_count();
         self.menu_index = (self.menu_index + 1) % item_count;
+        self.show_menu_highlight = true;
     }
 
     pub fn load_level(&mut self, level_config: LevelConfig) {
         let show_aim_arc = self.show_aim_arc;
+        let show_menu_highlight = self.show_menu_highlight;
         let current_level_index = self.current_level_index;
         *self = Self::new(level_config);
         self.show_aim_arc = show_aim_arc;
+        self.show_menu_highlight = show_menu_highlight;
         self.current_level_index = current_level_index;
         self.screen = AppScreen::Playing;
     }

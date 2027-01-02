@@ -628,6 +628,8 @@
         );
       }
 
+      let isMenuPointerDown = false;
+
       function applyJoystickLayout() {
         clampJoystickPosition(joystickSettings);
         const playingNow = isActiveGameplay();
@@ -647,6 +649,9 @@
         visibleToggle.checked = joystickSettings.visible;
         sizeSlider.value = String(joystickSettings.size);
         sizeValueLabel.textContent = String(joystickSettings.size);
+        if (typeof exports.wasm_set_menu_highlight_visible === "function" && !isMenuPointerDown) {
+          exports.wasm_set_menu_highlight_visible(joystickSettings.visible ? 0 : 1);
+        }
       }
 
       function updateJoystickPull(clientX, clientY) {
@@ -914,6 +919,14 @@
           gridHeight
         );
         if (!isActiveGameplay()) {
+          if (joystickSettings.visible) {
+            isMenuPointerDown = true;
+            canvasElement.setPointerCapture(pointerEvent.pointerId);
+            if (exports.wasm_menu_hover(gridColumn, gridRow) === 0) {
+              exports.wasm_set_menu_highlight_visible(0);
+            }
+            return;
+          }
           const prevScreen = exports.wasm_screen();
           if (exports.wasm_menu_click(gridColumn, gridRow) === 1) {
             isSettingsOpen = true;
@@ -940,13 +953,43 @@
           gridHeight
         );
         if (!isActiveGameplay()) {
+          if (joystickSettings.visible) {
+            if (!isMenuPointerDown) {
+              return;
+            }
+            if (exports.wasm_menu_hover(gridColumn, gridRow) === 0) {
+              exports.wasm_set_menu_highlight_visible(0);
+            }
+            return;
+          }
           exports.wasm_menu_hover(gridColumn, gridRow);
           return;
         }
         exports.wasm_pointer_move(gridColumn, gridRow);
       });
 
-      const releaseCanvasPointer = () => {
+      const releaseCanvasPointer = (pointerEvent) => {
+        if (isMenuPointerDown) {
+          isMenuPointerDown = false;
+          if (pointerEvent && pointerEvent.type === "pointerup" && !isActiveGameplay()) {
+            const { gridColumn, gridRow } = clientPointToGridCell(
+              canvasElement,
+              pointerEvent.clientX,
+              pointerEvent.clientY,
+              gridWidth,
+              gridHeight
+            );
+            const prevScreen = exports.wasm_screen();
+            if (exports.wasm_menu_click(gridColumn, gridRow) === 1) {
+              isSettingsOpen = true;
+            } else if (prevScreen === 1 && exports.wasm_screen() === SCREEN_PLAYING) {
+              enterFullscreen();
+            }
+            applyJoystickLayout();
+          } else if (joystickSettings.visible) {
+            exports.wasm_set_menu_highlight_visible(0);
+          }
+        }
         if (isCanvasPointerDown) {
           isCanvasPointerDown = false;
           exports.wasm_pointer_up();

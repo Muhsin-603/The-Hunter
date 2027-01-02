@@ -2565,6 +2565,54 @@ fn readme_matches_level_count_and_avoids_stale_counts() {
     );
 }
 
+#[test]
+fn menu_highlight_hidden_when_show_menu_highlight_is_false() {
+    let mut game_state = GameState::new(LevelConfig::level_1());
+    assert!(game_state.show_menu_highlight);
+
+    let mut frame = String::new();
+    for screen in [AppScreen::StartMenu, AppScreen::LevelSelect, AppScreen::Paused] {
+        game_state.screen = screen;
+        game_state.round_over = false;
+        game_state.show_menu_highlight = true;
+        frame.clear();
+        render_frame(&game_state, &mut frame);
+        assert!(
+            frame.contains('\u{25b8}'),
+            "expected selection indicator when show_menu_highlight is true on {screen:?}"
+        );
+
+        game_state.show_menu_highlight = false;
+        frame.clear();
+        render_frame(&game_state, &mut frame);
+        assert!(
+            !frame.contains('\u{25b8}'),
+            "expected no selection indicator when show_menu_highlight is false on {screen:?}"
+        );
+    }
+
+    // Round Over screen
+    game_state.screen = AppScreen::Playing;
+    game_state.round_over = true;
+    game_state.show_menu_highlight = false;
+    frame.clear();
+    render_frame(&game_state, &mut frame);
+    assert!(
+        !frame.contains('\u{25b8}'),
+        "expected no selection indicator on Round Over when show_menu_highlight is false"
+    );
+
+    // Keyboard navigation re-enables the highlight
+    game_state.screen = AppScreen::StartMenu;
+    game_state.round_over = false;
+    game_state.show_menu_highlight = false;
+    game_state.menu_next();
+    assert!(game_state.show_menu_highlight);
+    game_state.show_menu_highlight = false;
+    game_state.menu_prev();
+    assert!(game_state.show_menu_highlight);
+}
+
 
 
 
