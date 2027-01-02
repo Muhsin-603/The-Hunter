@@ -238,7 +238,7 @@ Thanks to everyone who has contributed to **The Hunter** — sorted live by comm
 
 ## Activity
 
-[![Muhsin-603's Activity Graph](https://github-readme-activity-graph.vercel.app/graph?username=Muhsin-603&theme=github-dark&hide_border=true)](https://github.com/Muhsin-603/The-Hunter/graphs/commit-activity)
+[![The Hunter Repo Activity](assets/activity-comic.svg)](https://github.com/Muhsin-603/The-Hunter/graphs/commit-activity)
 
 ---
 
