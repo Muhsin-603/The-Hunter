@@ -1,0 +1,30 @@
+name: Feature request
+description: Suggest a new level, mechanic, UI improvement, or platform enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Gameplay / New Level
+        - UI / Mobile Touch Controls
+        - Rendering / Sprites
+        - Android APK / Web PWA
+        - Windows Terminal (.exe)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Proposal
+      description: Describe the feature or improvement you'd like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Extra context or mockups
+      description: Optional screenshots, sketches, or reference games.
