@@ -691,6 +691,9 @@
       }
 
       function isFullscreenSupported() {
+        if (navigator.userAgent.includes("TheHunterAndroid")) {
+          return false;
+        }
         const rootElement = document.documentElement;
         return Boolean(
           rootElement.requestFullscreen ||

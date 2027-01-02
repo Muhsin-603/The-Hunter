@@ -2613,6 +2613,58 @@ fn menu_highlight_hidden_when_show_menu_highlight_is_false() {
     assert!(game_state.show_menu_highlight);
 }
 
+#[test]
+fn android_apk_wrapper_is_configured_for_auto_update_and_offline_fallback() {
+    let manifest = std::fs::read_to_string("android/app/src/main/AndroidManifest.xml")
+        .expect("AndroidManifest.xml must exist");
+    let app_gradle = std::fs::read_to_string("android/app/build.gradle.kts")
+        .expect("android/app/build.gradle.kts must exist");
+    let main_activity = std::fs::read_to_string(
+        "android/app/src/main/java/com/muhsin603/thehunter/MainActivity.kt",
+    )
+    .expect("MainActivity.kt must exist");
+    let android_readme =
+        std::fs::read_to_string("android/README.md").expect("android/README.md must exist");
+    let icon_fg = std::fs::read_to_string(
+        "android/app/src/main/res/drawable/ic_launcher_foreground.xml",
+    )
+    .expect("ic_launcher_foreground.xml must exist");
+
+    assert!(manifest.contains("android:screenOrientation=\"sensorLandscape\""));
+    assert!(manifest.contains("android.permission.INTERNET"));
+    assert!(manifest.contains("android.permission.ACCESS_NETWORK_STATE"));
+
+    assert!(app_gradle.contains("applicationId = \"com.muhsin603.thehunter\""));
+    assert!(app_gradle.contains("SHELL_VERSION"));
+    assert!(app_gradle.contains("androidx.webkit:webkit"));
+
+    assert!(main_activity.contains("https://muhsin-603.github.io/The-Hunter/"));
+    assert!(main_activity.contains("shell-version.json"));
+    assert!(main_activity.contains("WebViewAssetLoader"));
+    assert!(main_activity.contains("TheHunterAndroid"));
+    assert!(main_activity.contains("BuildConfig.SHELL_VERSION"));
+    assert!(main_activity.contains("minShellVersion"));
+
+    assert!(android_readme.contains("build-all.bat"));
+    assert!(android_readme.contains("gradlew.bat assembleDebug"));
+    assert!(icon_fg.contains("#d8dce0") && icon_fg.contains("#2c3238"));
+}
+
+#[test]
+fn web_shell_version_json_and_apk_ua_fullscreen_guard_are_wired() {
+    let shell_version = std::fs::read_to_string("web/shell-version.json")
+        .expect("web/shell-version.json must exist");
+    assert!(shell_version.contains("\"minShellVersion\": 1"));
+    assert!(shell_version.contains("https://github.com/Muhsin-603/The-Hunter/releases/latest"));
+
+    let index_html = std::fs::read_to_string("web/index.html").expect("web/index.html must exist");
+    assert!(index_html.contains("TheHunterAndroid"));
+    assert!(index_html.contains("isFullscreenSupported"));
+
+    let sw_js = std::fs::read_to_string("web/sw.js").expect("web/sw.js must exist");
+    assert!(sw_js.contains("the-hunter-offline-v43"));
+}
+
 
 
 

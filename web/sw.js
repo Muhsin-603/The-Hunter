@@ -1,4 +1,4 @@
-const CACHE_NAME = "the-hunter-offline-v42";
+const CACHE_NAME = "the-hunter-offline-v43";
 const OFFLINE_ASSETS = [
   "./",
   "./index.html",
